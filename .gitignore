@@ -125,3 +125,13 @@ node_modules/
 # Claude Code local settings
 .claude/
 android/app/google-services.json
+
+# Private deployment credentials and reproducible Flutter application builds
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+service-account*.json
+*-firebase-adminsdk-*.json
+!pubspec.lock
