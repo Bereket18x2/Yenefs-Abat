@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart' show SystemChrome, SystemUiMode;
 import 'package:firebase_core/firebase_core.dart';
@@ -21,40 +22,6 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as tzdata;
-
-// ── EmailJS (free) — for sending real verification codes by email ──
-// Create a free account at https://www.emailjs.com then fill these in:
-const String emailjsServiceId = 'service_b0dal6k';
-const String emailjsTemplateId = 'template_2wygczm';
-const String emailjsPublicKey = 'f3q9dbEr5J5aicm4M';
-
-// ── AI Assistant (የነፍስ አባት አማካሪ) — Google Gemini API key. ──────────────
-// Supplied at build/run time via --dart-define, never hardcoded in source
-// (this repo is public — a hardcoded key would be exposed the moment it's
-// committed). Empty by default, which disables the feature gracefully (the
-// chat screen shows a "not configured yet" message instead of any network
-// call) rather than crashing. Run with:
-//   flutter run --dart-define=GEMINI_API_KEY=your-key-here
-// Before a PUBLIC release, also consider moving the actual Gemini call
-// server-side into a Firebase Cloud Function (the app would send the
-// user's question + Firebase Auth ID token; the function holds the real
-// key and enforces rate limits itself) — since every Gemini call in this
-// file goes through GeminiService below, that migration is a one-file
-// change: swap GeminiService.ask()'s HTTP target.
-// ignore: constant_identifier_names
-const String GEMINI_API_KEY = String.fromEnvironment('GEMINI_API_KEY');
-
-const String aiSystemPrompt =
-    'You are a humble, reverent assistant for the Ethiopian Orthodox '
-    'Tewahedo Church, helping believers understand their faith — fasting '
-    'rules, feasts, saints, the Synaxarium, confession preparation, and '
-    'prayers. Answer accurately and respectfully. Reply in the same '
-    'language the user writes in (Amharic or English). Admit uncertainty '
-    'humbly rather than guessing. For any personal spiritual matter, '
-    'confession, or authoritative ruling, always encourage the user to '
-    'consult their spiritual father (የነፍስ አባት) or parish priest. Never '
-    'present yourself as a replacement for a priest. Keep answers concise '
-    'and warm.';
 
 // ── Tree-shaking-safe icon pickers ──────────────────────────────────────
 // Release builds' icon tree-shaker (ConstFinder) needs every icon to be
@@ -94,40 +61,32 @@ IconData _favIcon(bool isFav) {
   }
 }
 
-Future<bool> sendEmailCode(String toEmail, String code, String purpose) async {
-  if (emailjsServiceId.isEmpty || emailjsTemplateId.isEmpty || emailjsPublicKey.isEmpty) {
-    return false; // not configured yet → caller falls back to on-screen code
+class AccountPreferences {
+  final SharedPreferences _prefs;
+  final String? _uid;
+  AccountPreferences(this._prefs, this._uid);
+
+  static Future<AccountPreferences> load() async {
+    final uid = Firebase.apps.isEmpty ? null : FirebaseAuth.instance.currentUser?.uid;
+    return AccountPreferences(await SharedPreferences.getInstance(), uid);
   }
-  try {
-    final client = HttpClient();
-    client.connectionTimeout = const Duration(seconds: 15);
-    final req = await client.postUrl(Uri.parse('https://api.emailjs.com/api/v1.0/email/send'));
-    req.headers.contentType = ContentType.json;
-    req.write(jsonEncode({
-      'service_id': emailjsServiceId,
-      'template_id': emailjsTemplateId,
-      'user_id': emailjsPublicKey,
-      'template_params': {
-        'to_email': toEmail,
-        'code': code,
-        'purpose': purpose,
-      },
-    }));
-    final resp = await req.close();
-    final respBody = await resp.transform(const Utf8Decoder()).join();
-    client.close();
-    debugPrint('EMAILJS status: ${resp.statusCode} body: $respBody');
-    lastEmailError = resp.statusCode == 200 ? '' : ('EmailJS ${resp.statusCode}: $respBody');
-    return resp.statusCode == 200;
-  } catch (e) {
-    debugPrint('EMAILJS exception: $e');
-    lastEmailError = 'Network error: $e';
-    return false;
+
+  String _key(String key) {
+    if (key == 'font_size' || key == 'angel_visible' || key.startsWith('onboarding_done_')) return key;
+    return 'account:${_uid ?? "guest"}:$key';
   }
+  String? getString(String key) => _prefs.getString(_key(key));
+  Future<bool> setString(String key, String value) => _prefs.setString(_key(key), value);
+  bool? getBool(String key) => _prefs.getBool(_key(key));
+  Future<bool> setBool(String key, bool value) => _prefs.setBool(_key(key), value);
+  int? getInt(String key) => _prefs.getInt(_key(key));
+  Future<bool> setInt(String key, int value) => _prefs.setInt(_key(key), value);
+  double? getDouble(String key) => _prefs.getDouble(_key(key));
+  Future<bool> setDouble(String key, double value) => _prefs.setDouble(_key(key), value);
+  List<String>? getStringList(String key) => _prefs.getStringList(_key(key));
+  Future<bool> setStringList(String key, List<String> value) => _prefs.setStringList(_key(key), value);
+  Future<bool> remove(String key) => _prefs.remove(_key(key));
 }
-
-String lastEmailError = '';
-
 
 // ═══════════════════════════════════════════════
 // NOTIFICATIONS
@@ -584,21 +543,20 @@ class UserProfile {
   final int age;
   final String gender;
   final String role;
-  final String password;
   final bool verified;
   UserProfile({
     required this.name, required this.contact,
     required this.age, required this.gender, required this.role,
-    this.password = '', this.verified = false,
+    this.verified = false,
   });
   Map<String, dynamic> toJson() => {
     'name': name, 'contact': contact, 'age': age, 'gender': gender,
-    'role': role, 'password': password, 'verified': verified,
+    'role': role, 'verified': verified,
   };
   factory UserProfile.fromJson(Map<String, dynamic> j) => UserProfile(
     name: j['name'] ?? '', contact: j['contact'] ?? '',
     age: j['age'] ?? 0, gender: j['gender'] ?? '', role: j['role'] ?? '',
-    password: j['password'] ?? '', verified: j['verified'] ?? false,
+    verified: j['verified'] ?? false,
   );
 }
 
@@ -663,14 +621,6 @@ class PrayerRequest {
       prayedByUids: List<String>.from(j['prayedByUids'] ?? const []),
     );
   }
-}
-
-/// Random 6-char invite code from a charset that excludes visually
-/// ambiguous characters (0/O, 1/I) so it's easy to read aloud or retype.
-String generateInviteCode({int length = 6}) {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  final rand = math.Random.secure();
-  return List.generate(length, (_) => chars[rand.nextInt(chars.length)]).join();
 }
 
 // ═══════════════════════════════════════════════
@@ -782,21 +732,205 @@ class PenanceItem {
 // THEME
 // ═══════════════════════════════════════════════
 
+// ብራና (illuminated-manuscript) palette: light mode is aged parchment with
+// ink-brown text and gold rules; dark mode is the same manuscript at night —
+// aged leather rather than pure black. Terracotta and teal are the two
+// pigment accents that, together with gold, make up the traditional
+// three-colour interlace borders seen in Ge'ez manuscripts and icons.
 class AppColors {
   final bool dark;
   const AppColors(this.dark);
-  Color get gold => dark ? const Color(0xFFC4A55A) : const Color(0xFFC9A84C);
-  Color get bg => dark ? const Color(0xFF0F0505) : const Color(0xFFFAF8F4);
-  Color get card => dark ? const Color(0xFF1E0A0A) : const Color(0xFFFFFFFF);
-  Color get hero => dark ? const Color(0xFF1A0808) : const Color(0xFFFFFFFF);
-  Color get border => dark ? const Color(0xFF3A1A1A) : const Color(0xFFE8DDD0);
-  Color get text => dark ? const Color(0xFFE8D5A0) : const Color(0xFF2C1810);
-  Color get muted => dark ? const Color(0xFF8A6A4A) : const Color(0xFFA09080);
-  Color get label => dark ? const Color(0xFF6A4A2A) : const Color(0xFFB0A090);
-  Color get strip => dark ? const Color(0xFF2A1010) : const Color(0xFFF0EBE0);
-  Color get goldBg => dark ? const Color(0xFF2A1010) : const Color(0xFFFDF6E8);
-  Color get green => const Color(0xFF4CAF50);
-  Color get red => const Color(0xFFE57373);
+  Color get gold => dark ? const Color(0xFFD9AA4E) : const Color(0xFFC8942C);
+  Color get bg => dark ? const Color(0xFF1B120B) : const Color(0xFFF1E3C4);
+  Color get card => dark ? const Color(0xFF2A1D12) : const Color(0xFFF9EFD8);
+  Color get hero => dark ? const Color(0xFF22170E) : const Color(0xFFEEDFBD);
+  Color get border => dark ? const Color(0xFF5A4425) : const Color(0xFFCDAE6B);
+  Color get text => dark ? const Color(0xFFEADCB8) : const Color(0xFF3A2514);
+  Color get muted => dark ? const Color(0xFFA98C62) : const Color(0xFF7E5C38);
+  Color get label => dark ? const Color(0xFF8A6E48) : const Color(0xFF9C7A4A);
+  Color get strip => dark ? const Color(0xFF34251A) : const Color(0xFFE7D4AB);
+  Color get goldBg => dark ? const Color(0xFF33271A) : const Color(0xFFF4E4BD);
+  Color get terracotta => dark ? const Color(0xFFD2654A) : const Color(0xFFB4452B);
+  Color get teal => dark ? const Color(0xFF4FA08A) : const Color(0xFF2F6E62);
+  // Success/error states use the same two pigments so nothing on screen
+  // falls outside the manuscript palette.
+  Color get green => teal;
+  Color get red => terracotta;
+}
+
+// ═══════════════════════════════════════════════
+// MANUSCRIPT ORNAMENTS — the illuminated details that carry the theme:
+// an interlace band, gold corner flourishes, a knotted rule, and a
+// parchment wash. All drawn with CustomPainter; no image assets.
+// ═══════════════════════════════════════════════
+
+/// A thin band of manuscript interlace: alternating terracotta and teal
+/// diamonds (each carrying a small light cross) strung between two gold
+/// rules with gold dots at the joins — the border motif that runs along
+/// the edges of illuminated Ge'ez manuscripts.
+class ManuscriptBand extends StatelessWidget {
+  final bool isDark;
+  final double height;
+  const ManuscriptBand({super.key, required this.isDark, this.height = 14});
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: height, width: double.infinity,
+    child: CustomPaint(painter: _ManuscriptBandPainter(AppColors(isDark))),
+  );
+}
+
+class _ManuscriptBandPainter extends CustomPainter {
+  final AppColors c;
+  const _ManuscriptBandPainter(this.c);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final midY = size.height / 2;
+    final rule = Paint()..color = c.gold..strokeWidth = 1;
+    canvas.drawLine(Offset(0, 0.8), Offset(size.width, 0.8), rule);
+    canvas.drawLine(Offset(0, size.height - 0.8), Offset(size.width, size.height - 0.8), rule);
+    final r = size.height * 0.36; // half-diagonal of each diamond
+    final step = size.height * 1.5; // pitch between diamonds
+    final pigments = [c.terracotta, c.teal];
+    final fill = Paint();
+    final outline = Paint()..color = c.gold..style = PaintingStyle.stroke..strokeWidth = 0.8;
+    final cross = Paint()..color = c.card..strokeWidth = 1;
+    final dot = Paint()..color = c.gold;
+    int i = 0;
+    for (double x = step / 2; x < size.width + r; x += step, i++) {
+      final diamond = ui.Path()
+        ..moveTo(x, midY - r)..lineTo(x + r, midY)..lineTo(x, midY + r)..lineTo(x - r, midY)..close();
+      fill.color = pigments[i % 2];
+      canvas.drawPath(diamond, fill);
+      canvas.drawPath(diamond, outline);
+      canvas.drawLine(Offset(x - r * 0.45, midY), Offset(x + r * 0.45, midY), cross);
+      canvas.drawLine(Offset(x, midY - r * 0.45), Offset(x, midY + r * 0.45), cross);
+      canvas.drawCircle(Offset(x + step / 2, midY), 1.2, dot);
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _ManuscriptBandPainter old) => old.c.dark != c.dark;
+}
+
+/// Gold corner flourishes painted over a card's four corners — the
+/// double-ruled L-shapes with a terracotta diamond knot that frame panels
+/// in manuscript illumination. Wrap a rounded card in it; the card must
+/// not carry its own outer margin (put that in a Padding outside instead)
+/// so the corners land on the card's edge rather than the margin's.
+class ManuscriptFrame extends StatelessWidget {
+  final bool isDark;
+  final Widget child;
+  const ManuscriptFrame({super.key, required this.isDark, required this.child});
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    foregroundPainter: _ManuscriptCornerPainter(AppColors(isDark)),
+    child: child,
+  );
+}
+
+class _ManuscriptCornerPainter extends CustomPainter {
+  final AppColors c;
+  const _ManuscriptCornerPainter(this.c);
+  @override
+  void paint(Canvas canvas, Size size) {
+    const inset = 7.0, len = 18.0, knotR = 3.0;
+    final line = Paint()..color = c.gold..strokeWidth = 1.1..style = PaintingStyle.stroke..strokeCap = StrokeCap.round;
+    final knot = Paint()..color = c.terracotta;
+    final knotEdge = Paint()..color = c.gold..style = PaintingStyle.stroke..strokeWidth = 0.8;
+    for (final corner in const [Alignment.topLeft, Alignment.topRight, Alignment.bottomLeft, Alignment.bottomRight]) {
+      final sx = corner.x < 0 ? 1.0 : -1.0; // direction pointing into the card
+      final sy = corner.y < 0 ? 1.0 : -1.0;
+      final ox = corner.x < 0 ? inset : size.width - inset;
+      final oy = corner.y < 0 ? inset : size.height - inset;
+      // Outer L, then a shorter inner L nested inside it.
+      canvas.drawLine(Offset(ox, oy + sy * 5), Offset(ox, oy + sy * len), line);
+      canvas.drawLine(Offset(ox + sx * 5, oy), Offset(ox + sx * len, oy), line);
+      final ix = ox + sx * 4, iy = oy + sy * 4;
+      canvas.drawLine(Offset(ix, iy + sy * 3), Offset(ix, iy + sy * (len - 7)), line);
+      canvas.drawLine(Offset(ix + sx * 3, iy), Offset(ix + sx * (len - 7), iy), line);
+      // Diamond knot sitting in the corner itself.
+      final kx = ox + sx * 1.2, ky = oy + sy * 1.2;
+      final d = ui.Path()
+        ..moveTo(kx, ky - knotR)..lineTo(kx + knotR, ky)..lineTo(kx, ky + knotR)..lineTo(kx - knotR, ky)..close();
+      canvas.drawPath(d, knot);
+      canvas.drawPath(d, knotEdge);
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _ManuscriptCornerPainter old) => old.c.dark != c.dark;
+}
+
+/// A short gold rule with a terracotta diamond knot at its centre — the
+/// divider ornament used under headings.
+class ManuscriptRule extends StatelessWidget {
+  final bool isDark;
+  final double width;
+  const ManuscriptRule({super.key, required this.isDark, this.width = 120});
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors(isDark);
+    final line = Expanded(child: Container(height: 1.2, color: c.gold));
+    return SizedBox(width: width, child: Row(children: [
+      line,
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Transform.rotate(angle: math.pi / 4,
+          child: Container(width: 7, height: 7, decoration: BoxDecoration(color: c.terracotta, border: Border.all(color: c.gold, width: 0.8)))),
+      ),
+      line,
+    ]));
+  }
+}
+
+/// The small diamond knot used to open a section heading (in place of a
+/// plain coloured bar), followed by the heading text and a faint gold
+/// rule that runs out to the right edge.
+class ManuscriptHeading extends StatelessWidget {
+  final String text;
+  final AppColors c;
+  const ManuscriptHeading(this.text, this.c, {super.key});
+  @override
+  Widget build(BuildContext context) => Row(children: [
+    Transform.rotate(angle: math.pi / 4,
+      child: Container(width: 7, height: 7, decoration: BoxDecoration(color: c.terracotta, border: Border.all(color: c.gold, width: 0.8)))),
+    const SizedBox(width: 10),
+    Text(text, style: TextStyle(fontSize: 10, color: c.label, letterSpacing: 3, fontWeight: FontWeight.w700)),
+    const SizedBox(width: 10),
+    Expanded(child: Container(height: 1, color: c.gold.withAlpha(110))),
+  ]);
+}
+
+/// Parchment background: a warm radial wash with a scatter of faint fibre
+/// specks, so a screen reads as aged vellum rather than a flat colour.
+class ParchmentBackground extends StatelessWidget {
+  final bool isDark;
+  final Widget child;
+  const ParchmentBackground({super.key, required this.isDark, required this.child});
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors(isDark);
+    return DecoratedBox(
+      decoration: BoxDecoration(gradient: RadialGradient(
+        center: const Alignment(-0.4, -0.7), radius: 1.5,
+        colors: [c.card, c.bg, isDark ? const Color(0xFF140D08) : const Color(0xFFE6D5AE)],
+      )),
+      child: CustomPaint(painter: _ParchmentSpecksPainter(c), child: child),
+    );
+  }
+}
+
+class _ParchmentSpecksPainter extends CustomPainter {
+  final AppColors c;
+  const _ParchmentSpecksPainter(this.c);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rand = math.Random(7); // fixed seed: the same fibres every frame
+    final speck = Paint()..color = (c.dark ? Colors.white : c.text).withAlpha(c.dark ? 10 : 14);
+    for (int i = 0; i < 700; i++) {
+      canvas.drawCircle(Offset(rand.nextDouble() * size.width, rand.nextDouble() * size.height), rand.nextDouble() * 1.1 + 0.3, speck);
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _ParchmentSpecksPainter old) => old.c.dark != c.dark;
 }
 
 // ═══════════════════════════════════════════════
@@ -835,7 +969,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFAF8F4),
+      backgroundColor: const Color(0xFFF1E3C4),
       body: Center(
         child: AnimatedBuilder(
           animation: _ctrl,
@@ -1001,7 +1135,7 @@ const List<Achievement> allAchievements = [
 /// Marks [id] unlocked if it wasn't already. Returns true only the first
 /// time — callers use that to decide whether to show the toast.
 Future<bool> unlockAchievement(String id) async {
-  final prefs = await SharedPreferences.getInstance();
+  final prefs = await AccountPreferences.load();
   final unlocked = (prefs.getStringList('achievements_unlocked') ?? []).toSet();
   if (unlocked.contains(id)) return false;
   unlocked.add(id);
@@ -1109,7 +1243,7 @@ void main() async {
   try {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   } catch (e) {
-    debugPrint('Firebase init error: $e');
+    if (kDebugMode) debugPrint('Firebase init error: $e');
   }
   await initNotifications();
   runApp(const YenefsAbatApp());
@@ -1139,12 +1273,12 @@ class _YenefsAbatAppState extends State<YenefsAbatApp> {
   // otherwise, once any account dismisses the tour, a brand new account
   // signing up on the same phone would never see it.
   Future<bool> _tourNotSeenBy(String uid) async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     return !(prefs.getBool('onboarding_done_$uid') ?? false);
   }
 
   Future<void> _loadProfile() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     fontSizeNotifier.value = prefs.getDouble('font_size') ?? 1.0;
     angelVisibleNotifier.value = prefs.getBool('angel_visible') ?? true;
     try {
@@ -1169,7 +1303,6 @@ class _YenefsAbatAppState extends State<YenefsAbatApp> {
               age: data['age'] ?? 0,
               gender: data['gender'] ?? '',
               role: data['role'] ?? '',
-              password: '',
               verified: fresh.emailVerified,
             );
             _needsLogin = false;
@@ -1180,7 +1313,7 @@ class _YenefsAbatAppState extends State<YenefsAbatApp> {
         }
       }
     } catch (e) {
-      debugPrint('loadProfile error: $e');
+      if (kDebugMode) debugPrint('loadProfile error: $e');
     }
     setState(() { _profileLoaded = true; _needsLogin = false; _profile = null; });
   }
@@ -1194,7 +1327,7 @@ class _YenefsAbatAppState extends State<YenefsAbatApp> {
   Future<void> _finishOnboarding() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid != null) {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.load();
       await prefs.setBool('onboarding_done_$uid', true);
     }
     setState(() => _showOnboarding = false);
@@ -1208,8 +1341,8 @@ class _YenefsAbatAppState extends State<YenefsAbatApp> {
       title: 'Yenefs Abat',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        scaffoldBackgroundColor: const Color(0xFFFAF8F4),
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFC9A84C)),
+        scaffoldBackgroundColor: const Color(0xFFF1E3C4),
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFC8942C)),
         useMaterial3: true,
         fontFamily: 'NotoSansEthiopic',
         pageTransitionsTheme: const PageTransitionsTheme(builders: {
@@ -1218,8 +1351,8 @@ class _YenefsAbatAppState extends State<YenefsAbatApp> {
         }),
       ),
       darkTheme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: const Color(0xFF0F0505),
-        colorScheme: const ColorScheme.dark(primary: Color(0xFFC4A55A)),
+        scaffoldBackgroundColor: const Color(0xFF1B120B),
+        colorScheme: const ColorScheme.dark(primary: Color(0xFFD9AA4E)),
         pageTransitionsTheme: const PageTransitionsTheme(builders: {
           TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
           TargetPlatform.iOS: FadeUpwardsPageTransitionsBuilder(),
@@ -1314,7 +1447,7 @@ class _SignInScreenState extends State<SignInScreen> {
 
   Future<void> _tryLogin() async {
     final email = _loginContactCtrl.text.trim();
-    final pass = _loginPassCtrl.text.trim();
+    final pass = _loginPassCtrl.text;
 
     if (email.isEmpty) { _showError('Please enter your email'); return; }
     if (!email.contains('@')) { _showError('Please sign in with your email address'); return; }
@@ -1332,7 +1465,7 @@ class _SignInScreenState extends State<SignInScreen> {
         _pendingProfile = UserProfile(
           name: data['name'] ?? '', contact: user.email ?? email,
           age: data['age'] ?? 0, gender: data['gender'] ?? '',
-          role: data['role'] ?? '', password: '', verified: false,
+          role: data['role'] ?? '', verified: false,
         );
         _contactCtrl.text = user.email ?? email;
         if (!mounted) return;
@@ -1346,7 +1479,6 @@ class _SignInScreenState extends State<SignInScreen> {
         age: data['age'] ?? 0,
         gender: data['gender'] ?? '',
         role: data['role'] ?? '',
-        password: '',
         verified: true,
       );
       if (!mounted) return;
@@ -1356,7 +1488,7 @@ class _SignInScreenState extends State<SignInScreen> {
       setState(() => _loading = false);
       String msg;
       switch (e.code) {
-        case 'user-not-found': msg = 'No account found with that email. Please register first.'; break;
+        case 'user-not-found':
         case 'wrong-password':
         case 'invalid-credential': msg = 'Incorrect email or password. Tap "Forgot password?" to reset.'; break;
         case 'invalid-email': msg = 'That email address is not valid.'; break;
@@ -1394,11 +1526,11 @@ class _SignInScreenState extends State<SignInScreen> {
     final name = _nameCtrl.text.trim();
     final contact = _contactCtrl.text.trim();
     final age = _ageCtrl.text.trim();
-    final pass = _passCtrl.text.trim();
-    final confirm = _confirmPassCtrl.text.trim();
+    final pass = _passCtrl.text;
+    final confirm = _confirmPassCtrl.text;
 
     if (name.isEmpty) { _showError('Please enter your full name'); return; }
-    if (name.length < 2) { _showError('Name must be at least 2 characters'); return; }
+    if (name.length < 2 || name.length > 80) { _showError('Name must be 2–80 characters'); return; }
     if (contact.isEmpty) { _showError('Please enter your phone number or email'); return; }
     if (!_isValidContact(contact)) {
       if (contact.contains('@')) {
@@ -1415,7 +1547,7 @@ class _SignInScreenState extends State<SignInScreen> {
     if (_role.isEmpty) { _showError('Please select your church role'); return; }
     if (pass.isEmpty) { _showError('Please enter a password'); return; }
     if (pass.length < 6) { _showError('Password must be at least 6 characters'); return; }
-    if (!RegExp(r'[A-Za-z]').hasMatch(pass) && !RegExp(r'[0-9]').hasMatch(pass)) {
+    if (!RegExp(r'[A-Za-z]').hasMatch(pass) || !RegExp(r'[0-9]').hasMatch(pass)) {
       _showError('Password must contain letters and numbers'); return;
     }
     if (confirm.isEmpty) { _showError('Please confirm your password'); return; }
@@ -1433,7 +1565,7 @@ class _SignInScreenState extends State<SignInScreen> {
       // Save profile in Firestore
       await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
         'name': name,
-        'contact': contact,
+        'contact': user.email!,
         'age': int.tryParse(age) ?? 0,
         'gender': _gender,
         'role': _role,
@@ -1451,7 +1583,7 @@ class _SignInScreenState extends State<SignInScreen> {
       await user.sendEmailVerification();
       _pendingProfile = UserProfile(
         name: name, contact: contact, age: int.tryParse(age) ?? 0,
-        gender: _gender, role: _role, password: '', verified: false,
+        gender: _gender, role: _role, verified: false,
       );
       if (!mounted) return;
       setState(() { _loading = false; _step = 2; });
@@ -1482,11 +1614,13 @@ class _SignInScreenState extends State<SignInScreen> {
       if (!mounted) return;
       setState(() => _loading = false);
       if (fresh != null && fresh.emailVerified) {
+        await fresh.getIdToken(true);
+        if (!mounted) return;
         final p = _pendingProfile ?? UserProfile(
-          name: '', contact: fresh.email ?? '', age: 0, gender: '', role: '', password: '', verified: true);
+          name: '', contact: fresh.email ?? '', age: 0, gender: '', role: '', verified: true);
         widget.onSaved(UserProfile(
           name: p.name, contact: p.contact, age: p.age,
-          gender: p.gender, role: p.role, password: '', verified: true));
+          gender: p.gender, role: p.role, verified: true));
       } else {
         _showError('Not verified yet. Open the link in your email (check Spam), then tap this again.');
       }
@@ -1550,7 +1684,11 @@ class _SignInScreenState extends State<SignInScreen> {
     if (!contact.contains('@')) { _showError('Enter the email you registered with.'); return; }
     setState(() => _loading = true);
     try {
-      await FirebaseAuth.instance.sendPasswordResetEmail(email: contact);
+      try {
+        await FirebaseAuth.instance.sendPasswordResetEmail(email: contact);
+      } on FirebaseAuthException catch (e) {
+        if (e.code != 'user-not-found') rethrow;
+      }
       if (!mounted) return;
       setState(() => _loading = false);
       showDialog(context: context, builder: (ctx) {
@@ -1560,7 +1698,7 @@ class _SignInScreenState extends State<SignInScreen> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Text('Check Your Email 📬', style: TextStyle(color: cc.gold, fontWeight: FontWeight.w800)),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('We sent a password reset link to:', style: TextStyle(color: cc.muted, fontSize: 13), textAlign: TextAlign.center),
+            Text('If an account exists, a reset link will be sent to:', style: TextStyle(color: cc.muted, fontSize: 13), textAlign: TextAlign.center),
             const SizedBox(height: 6),
             Text(contact, style: TextStyle(color: cc.text, fontWeight: FontWeight.w700)),
             const SizedBox(height: 10),
@@ -1571,18 +1709,14 @@ class _SignInScreenState extends State<SignInScreen> {
               onTap: () { Navigator.pop(ctx); setState(() => _step = 0); _loginContactCtrl.text = contact; },
               child: Container(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
                 decoration: BoxDecoration(color: cc.gold, borderRadius: BorderRadius.circular(10)),
-                child: Text('Back to Sign In', style: TextStyle(color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w700))),
+                child: Text('Back to Sign In', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))),
             ),
           ],
         );
       });
-    } on FirebaseAuthException catch (e) {
+    } on FirebaseAuthException {
       setState(() => _loading = false);
-      if (e.code == 'user-not-found') {
-        _showError('No account found with that email.');
-      } else {
-        _showError('Could not send reset email: ${e.message ?? e.code}');
-      }
+      _showError('Could not send the reset email. Please try again later.');
     } catch (e) {
       setState(() => _loading = false);
       _showError('Something went wrong. Please try again.');
@@ -1642,7 +1776,7 @@ class _SignInScreenState extends State<SignInScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(color: _gender == g ? c.gold : c.card, borderRadius: BorderRadius.circular(12), border: Border.all(color: _gender == g ? c.gold : c.border, width: 0.5)),
-          child: Center(child: Text(g, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _gender == g ? (widget.isDark ? const Color(0xFF0F0505) : Colors.white) : c.text))),
+          child: Center(child: Text(g, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _gender == g ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.text))),
         ),
       ),
     ))).toList()),
@@ -1654,8 +1788,8 @@ class _SignInScreenState extends State<SignInScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(color: _role == r['en'] ? c.gold : c.card, borderRadius: BorderRadius.circular(20), border: Border.all(color: _role == r['en'] ? c.gold : c.border, width: 0.5)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(r['am']!, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _role == r['en'] ? (widget.isDark ? const Color(0xFF0F0505) : Colors.white) : c.text)),
-          Text(r['en']!, style: TextStyle(fontSize: 10, color: _role == r['en'] ? (widget.isDark ? const Color(0xFF0F0505) : Colors.white).withAlpha(180) : c.muted)),
+          Text(r['am']!, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _role == r['en'] ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.text)),
+          Text(r['en']!, style: TextStyle(fontSize: 10, color: _role == r['en'] ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white).withAlpha(180) : c.muted)),
         ]),
       ),
     )).toList()),
@@ -1718,7 +1852,7 @@ class _SignInScreenState extends State<SignInScreen> {
 
   Widget _stepRow(String n, String text, AppColors c) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
     Container(width: 22, height: 22, decoration: BoxDecoration(color: c.gold, shape: BoxShape.circle),
-      child: Center(child: Text(n, style: TextStyle(color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontSize: 12, fontWeight: FontWeight.w800)))),
+      child: Center(child: Text(n, style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontSize: 12, fontWeight: FontWeight.w800)))),
     const SizedBox(width: 10),
     Expanded(child: Text(text, style: TextStyle(fontSize: 13, color: c.text, height: 1.4))),
   ]);
@@ -1783,8 +1917,8 @@ class _SignInScreenState extends State<SignInScreen> {
       decoration: BoxDecoration(color: c.gold.withAlpha(loading ? 160 : 255), borderRadius: BorderRadius.circular(14), boxShadow: [BoxShadow(color: c.gold.withAlpha(80), blurRadius: 16, offset: const Offset(0, 4))]),
       child: Center(
         child: loading
-          ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: widget.isDark ? const Color(0xFF0F0505) : Colors.white))
-          : Text(label, style: TextStyle(fontSize: 14, letterSpacing: 2, fontWeight: FontWeight.w800, color: widget.isDark ? const Color(0xFF0F0505) : Colors.white)),
+          ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white))
+          : Text(label, style: TextStyle(fontSize: 14, letterSpacing: 2, fontWeight: FontWeight.w800, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white)),
       ),
     ),
   );
@@ -2124,10 +2258,11 @@ class _MainScreenState extends State<MainScreen> {
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: c.hero,
-          border: Border(top: BorderSide(color: c.border, width: 0.5)),
           boxShadow: [BoxShadow(color: Colors.black.withAlpha(30), blurRadius: 8)],
         ),
-        child: SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ManuscriptBand(isDark: widget.isDark, height: 12),
+          SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
             child: Row(
@@ -2145,11 +2280,11 @@ class _MainScreenState extends State<MainScreen> {
                       border: active ? Border.all(color: c.gold.withAlpha(80), width: 0.5) : null,
                     ),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(_navIcon(i), color: active ? c.gold : c.muted, size: 20),
+                      Icon(_navIcon(i), color: active ? c.terracotta : c.muted, size: 20),
                       const SizedBox(height: 3),
                       Text(items[i]['label'] as String,
                           textScaler: TextScaler.noScaling,
-                          style: TextStyle(fontSize: 7.3, color: active ? c.gold : c.muted,
+                          style: TextStyle(fontSize: 7.3, color: active ? c.terracotta : c.muted,
                               letterSpacing: 0.4, fontWeight: active ? FontWeight.w700 : FontWeight.w400)),
                     ]),
                   ),
@@ -2157,7 +2292,8 @@ class _MainScreenState extends State<MainScreen> {
               }),
             ),
           ),
-        ),
+          ),
+        ]),
       ),
     );
   }
@@ -2199,7 +2335,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   }
 
   Future<void> _loadData() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     final lastConfStr = prefs.getString('last_confession');
     final lastCheckIn = prefs.getString('streak_last_checkin');
     final streak = prefs.getInt('streak_count') ?? 0;
@@ -2239,7 +2375,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   Future<void> _checkInToday() async {
     if (_checkedInToday) return;
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     final newStreak = _streak + 1;
     final newLongest = newStreak > _longestStreak ? newStreak : _longestStreak;
     final todayKey = _dateKey(DateTime.now());
@@ -2269,7 +2405,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   }
 
   Future<void> _savePrayerTime(String key, String time, int notifId, String label) async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     await prefs.setString(key, time);
     if (time.isNotEmpty) {
       if (mounted) await maybeUnlockAchievement(context, 'first_prayer', widget.isDark);
@@ -2303,7 +2439,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             GestureDetector(
               onTap: () => Navigator.pop(ctx, 'change'),
               child: Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8), decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)),
-                child: Text('Change', style: TextStyle(color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w700))),
+                child: Text('Change', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))),
             ),
           ],
         ),
@@ -2331,7 +2467,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             confirmButtonStyle: ButtonStyle(foregroundColor: WidgetStateProperty.all(c.gold)),
             cancelButtonStyle: ButtonStyle(foregroundColor: WidgetStateProperty.all(c.muted)),
           ),
-          colorScheme: ColorScheme.dark(primary: c.gold, onPrimary: widget.isDark ? const Color(0xFF0F0505) : Colors.white, surface: c.card, onSurface: c.text),
+          colorScheme: ColorScheme.dark(primary: c.gold, onPrimary: widget.isDark ? const Color(0xFF1B120B) : Colors.white, surface: c.card, onSurface: c.text),
         ),
         child: child!,
       ),
@@ -2345,7 +2481,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   Future<void> _markConfessed() async {
     final now = DateTime.now();
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     await prefs.setString('last_confession', now.toIso8601String());
     setState(() { _lastConfessionDate = now; _daysSinceConfession = 0; });
     if (!mounted) return;
@@ -2381,10 +2517,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       opacity: _fa,
       child: Scaffold(
         backgroundColor: c.bg,
-        body: SafeArea(
+        body: ParchmentBackground(isDark: widget.isDark, child: SafeArea(
           child: SingleChildScrollView(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _hero(c), _feastBanner(c), _dateStrip(c),
+              _hero(c), ManuscriptBand(isDark: widget.isDark), _feastBanner(c), _dateStrip(c),
               _streakCard(c),
               _label('VERSE OF THE DAY', c), _verseCard(c),
               _label('TODAY\'S SAINT', c), _saintCard(c),
@@ -2394,7 +2530,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               const SizedBox(height: 24),
             ]),
           ),
-        ),
+        )),
       ),
     );
   }
@@ -2402,7 +2538,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Widget _feastBanner(AppColors c) {
     final feast = nextMajorFeast();
     if (feast.daysRemaining != 0) return const SizedBox.shrink();
-    final onGold = widget.isDark ? const Color(0xFF0F0505) : Colors.white;
+    final onGold = widget.isDark ? const Color(0xFF1B120B) : Colors.white;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.fromLTRB(14, 14, 14, 0),
@@ -2426,7 +2562,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Widget _hero(AppColors c) {
     final isFeastToday = nextMajorFeast().daysRemaining == 0;
     return Container(
-    width: double.infinity, color: c.hero,
+    width: double.infinity,
+    // Fades into the parchment wash underneath rather than ending in a
+    // hard-edged solid block.
+    decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c.hero, c.hero.withAlpha(0)])),
     padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
     child: Column(children: [
       Row(mainAxisAlignment: MainAxisAlignment.end, children: [
@@ -2469,11 +2608,17 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         ),
       ),
       const SizedBox(height: 14),
-      Text('YENEFS_ABAT', style: TextStyle(fontSize: 22, color: c.text, letterSpacing: 0, fontWeight: FontWeight.w800)),
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Text('☩', style: TextStyle(fontSize: 16, color: c.terracotta)),
+        const SizedBox(width: 10),
+        Text('YENEFS_ABAT', style: TextStyle(fontSize: 22, color: c.text, letterSpacing: 0, fontWeight: FontWeight.w800)),
+        const SizedBox(width: 10),
+        Text('☩', style: TextStyle(fontSize: 16, color: c.teal)),
+      ]),
       const SizedBox(height: 4),
       Text('የነፍስ አባት', style: TextStyle(fontSize: 15, color: c.muted, fontStyle: FontStyle.italic)),
       const SizedBox(height: 12),
-      Container(width: 60, height: 1.5, color: c.gold),
+      ManuscriptRule(isDark: widget.isDark),
       const SizedBox(height: 12),
       Text('Peace be upon you, ${_firstName()}', style: TextStyle(fontSize: 13, color: c.muted)),
       const SizedBox(height: 4),
@@ -2512,8 +2657,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         if (isFastingDay(now))
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(color: c.goldBg, borderRadius: BorderRadius.circular(20), border: Border.all(color: c.gold, width: 0.5)),
-            child: Text('✦ Fasting Day', style: TextStyle(fontSize: 11, color: c.gold, fontWeight: FontWeight.w600)),
+            decoration: BoxDecoration(color: c.teal.withAlpha(24), borderRadius: BorderRadius.circular(20), border: Border.all(color: c.teal, width: 0.8)),
+            child: Text('✦ Fasting Day', style: TextStyle(fontSize: 11, color: c.teal, fontWeight: FontWeight.w700)),
           ),
       ]),
     );
@@ -2521,16 +2666,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   Widget _label(String t, AppColors c) => Padding(
     padding: const EdgeInsets.fromLTRB(18, 18, 18, 8),
-    child: Row(children: [
-      Container(width: 3, height: 14, color: c.gold, margin: const EdgeInsets.only(right: 8)),
-      Text(t, style: TextStyle(fontSize: 10, color: c.label, letterSpacing: 3, fontWeight: FontWeight.w700)),
-    ]),
+    child: ManuscriptHeading(t, c),
   );
 
   Widget _verseCard(AppColors c) {
     final verse = verseForToday();
-    return Container(
-      margin: const EdgeInsets.fromLTRB(14, 0, 14, 0),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 0),
+      child: ManuscriptFrame(isDark: widget.isDark, child: Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [c.goldBg, c.card]),
@@ -2554,13 +2697,15 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         const SizedBox(height: 8),
         Text('— ${verse.refAm} / ${verse.refEn}', style: TextStyle(fontSize: 11, color: c.gold, fontWeight: FontWeight.w600)),
       ]),
+    )),
     );
   }
 
   Widget _streakCard(AppColors c) {
     final flameColor = _streak >= 30 ? const Color(0xFFFF6B35) : _streak >= 7 ? const Color(0xFFFFA726) : c.gold;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+      child: ManuscriptFrame(isDark: widget.isDark, child: Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -2620,10 +2765,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     const SizedBox(width: 4),
                     Text('Done', style: TextStyle(fontSize: 12, color: c.green, fontWeight: FontWeight.w700)),
                   ])
-                : Text('Check In', style: TextStyle(fontSize: 12, color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w800)),
+                : Text('Check In', style: TextStyle(fontSize: 12, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w800)),
           ),
         ),
       ]),
+    )),
     );
   }
 
@@ -2833,7 +2979,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 12),
             decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(12)),
             child: Center(child: Text('✝  I just confessed today',
-                style: TextStyle(fontSize: 13, color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w700))),
+                style: TextStyle(fontSize: 13, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))),
           ),
         ),
       ]),
@@ -2913,7 +3059,7 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
   void dispose() { _tabCtrl.dispose(); super.dispose(); }
 
   Future<void> _loadData() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     final savedAtStr = prefs.getString('confession_saved_at');
     final historyRaw = prefs.getString('confession_history');
     setState(() {
@@ -2930,18 +3076,18 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
   }
 
   Future<void> _saveCheck(int i, bool val) async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     await prefs.setBool('sin_$i', val);
     setState(() => _checked[i] = val);
   }
 
   Future<void> _saveNote(int i, String val) async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     await prefs.setString('sin_note_$i', val);
   }
 
   Future<void> _saveAll() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     for (int i = 0; i < sins.length; i++) {
       await prefs.setBool('sin_$i', _checked[i] ?? false);
       await prefs.setString('sin_note_$i', _notes[i]?.text ?? '');
@@ -2982,7 +3128,7 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
   }
 
   Future<void> _markConfessedAndClear() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     // Save final snapshot to history before clearing
     final now = DateTime.now();
     final snapshot = <String, dynamic>{
@@ -3022,7 +3168,7 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
   }
 
   Future<void> _clearAll() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     for (int i = 0; i < sins.length; i++) {
       await prefs.setBool('sin_$i', false);
       await prefs.setString('sin_note_$i', '');
@@ -3055,7 +3201,7 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
             color: c.hero, padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Container(width: 4, height: 20, color: c.gold, margin: const EdgeInsets.only(right: 10)),
+                Container(width: 4, height: 20, color: c.terracotta, margin: const EdgeInsets.only(right: 10)),
                 Expanded(child: Text('CONFESSION GUIDE', style: TextStyle(fontSize: 16, color: c.text, letterSpacing: 2, fontWeight: FontWeight.w800))),
               ]),
               const SizedBox(height: 12),
@@ -3156,7 +3302,7 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                           decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)),
-                          child: Text('Yes, Confessed', style: TextStyle(color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w700)),
+                          child: Text('Yes, Confessed', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700)),
                         ),
                       ),
                     ],
@@ -3165,9 +3311,9 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(10)),
                     child: Center(child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.church_outlined, color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, size: 16),
+                      Icon(Icons.church_outlined, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, size: 16),
                       const SizedBox(width: 6),
-                      Text('Confessed ✝', style: TextStyle(fontSize: 13, color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w700)),
+                      Text('Confessed ✝', style: TextStyle(fontSize: 13, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700)),
                     ])),
                   ),
                 )),
@@ -3205,7 +3351,7 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
                             value: isChecked,
                             onChanged: (v) => _saveCheck(i, v ?? false),
                             activeColor: c.gold,
-                            checkColor: widget.isDark ? const Color(0xFF0F0505) : Colors.white,
+                            checkColor: widget.isDark ? const Color(0xFF1B120B) : Colors.white,
                             side: BorderSide(color: c.muted, width: 1.5),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
                           ),
@@ -3259,7 +3405,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
   void initState() { super.initState(); _loadData(); }
 
   Future<void> _loadData() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     final raw = prefs.getString('penance_items');
     if (raw != null) {
       final list = jsonDecode(raw) as List;
@@ -3273,7 +3419,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
   }
 
   Future<void> _saveData() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     await prefs.setString('penance_items', jsonEncode(_items.map((e) => e.toJson()).toList()));
   }
 
@@ -3344,7 +3490,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(f, style: TextStyle(
-                      color: frequency == f ? (widget.isDark ? const Color(0xFF0F0505) : Colors.white) : c.muted,
+                      color: frequency == f ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.muted,
                       fontSize: 12, fontWeight: FontWeight.w600,
                     )),
                   ),
@@ -3369,7 +3515,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
                             confirmButtonStyle: ButtonStyle(foregroundColor: WidgetStateProperty.all(c.gold)),
                             cancelButtonStyle: ButtonStyle(foregroundColor: WidgetStateProperty.all(c.muted)),
                           ),
-                          colorScheme: ColorScheme.dark(primary: c.gold, onPrimary: widget.isDark ? const Color(0xFF0F0505) : Colors.white, surface: c.card, onSurface: c.text),
+                          colorScheme: ColorScheme.dark(primary: c.gold, onPrimary: widget.isDark ? const Color(0xFF1B120B) : Colors.white, surface: c.card, onSurface: c.text),
                         ),
                         child: child!,
                       ),
@@ -3413,7 +3559,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)),
-                child: Text('Add', style: TextStyle(color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w700)),
+                child: Text('Add', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700)),
               ),
             ),
           ],
@@ -3464,7 +3610,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
             child: Container(
               width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 12),
               decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(10)),
-              child: Text('Understood ✝', style: TextStyle(color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w700, fontSize: 14), textAlign: TextAlign.center),
+              child: Text('Understood ✝', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700, fontSize: 14), textAlign: TextAlign.center),
             ),
           ),
         ],
@@ -3512,7 +3658,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
                           confirmButtonStyle: ButtonStyle(foregroundColor: WidgetStateProperty.all(c.gold)),
                           cancelButtonStyle: ButtonStyle(foregroundColor: WidgetStateProperty.all(c.muted)),
                         ),
-                        colorScheme: ColorScheme.dark(primary: c.gold, onPrimary: widget.isDark ? const Color(0xFF0F0505) : Colors.white, surface: c.card, onSurface: c.text),
+                        colorScheme: ColorScheme.dark(primary: c.gold, onPrimary: widget.isDark ? const Color(0xFF1B120B) : Colors.white, surface: c.card, onSurface: c.text),
                       ),
                       child: child!,
                     ),
@@ -3552,7 +3698,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)),
-                child: Text('Save', style: TextStyle(color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w700)),
+                child: Text('Save', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700)),
               ),
             ),
           ],
@@ -3572,7 +3718,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
             color: c.hero, padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Container(width: 4, height: 20, color: c.gold, margin: const EdgeInsets.only(right: 10)),
+                Container(width: 4, height: 20, color: c.terracotta, margin: const EdgeInsets.only(right: 10)),
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('PENANCE TRACKER', style: TextStyle(fontSize: 16, color: c.text, letterSpacing: 2, fontWeight: FontWeight.w800)),
                   Text('የተሠጦት ቅኖና', style: TextStyle(fontSize: 13, color: c.muted, fontStyle: FontStyle.italic)),
@@ -3593,7 +3739,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
               ]),
             ]),
           ),
-          Divider(color: c.border, height: 0.5),
+          ManuscriptBand(isDark: widget.isDark),
           Expanded(
             child: _items.isEmpty
                 ? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -3693,7 +3839,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
                                   width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 11),
                                   decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(10)),
                                   child: Center(child: Text('+ Mark One Done',
-                                      style: TextStyle(fontSize: 13, color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w700))),
+                                      style: TextStyle(fontSize: 13, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))),
                                 ),
                               )
                             else
@@ -5916,7 +6062,7 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
                 decoration: BoxDecoration(color: _convToEth ? c.gold : Colors.transparent, borderRadius: BorderRadius.circular(10)),
                 child: Center(child: Text('Gregorian → Ethiopian', style: TextStyle(
                   fontSize: 11, fontWeight: FontWeight.w600,
-                  color: _convToEth ? (widget.isDark ? const Color(0xFF0F0505) : Colors.white) : c.muted,
+                  color: _convToEth ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.muted,
                 ))),
               ),
             )),
@@ -5928,7 +6074,7 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
                 decoration: BoxDecoration(color: !_convToEth ? c.gold : Colors.transparent, borderRadius: BorderRadius.circular(10)),
                 child: Center(child: Text('Ethiopian → Gregorian', style: TextStyle(
                   fontSize: 11, fontWeight: FontWeight.w600,
-                  color: !_convToEth ? (widget.isDark ? const Color(0xFF0F0505) : Colors.white) : c.muted,
+                  color: !_convToEth ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.muted,
                 ))),
               ),
             )),
@@ -5974,7 +6120,7 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
             decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(14),
                 boxShadow: [BoxShadow(color: c.gold.withAlpha(80), blurRadius: 12, offset: const Offset(0, 4))]),
             child: Center(child: Text('CONVERT ✦', style: TextStyle(fontSize: 13,
-                color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, letterSpacing: 3, fontWeight: FontWeight.w800))),
+                color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, letterSpacing: 3, fontWeight: FontWeight.w800))),
           ),
         ),
         if (_convResult.isNotEmpty) ...[
@@ -6153,7 +6299,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
               child: Center(child: Text(
                 isLast ? 'GET STARTED' : 'NEXT',
-                style: TextStyle(color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: 1),
+                style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: 1),
               )),
             ),
           ),
@@ -6180,7 +6326,7 @@ class ConfessionGuideScreen extends StatelessWidget {
           child: Row(children: [
             GestureDetector(onTap: () => Navigator.pop(context), child: Icon(Icons.arrow_back_ios, color: c.gold, size: 20)),
             const SizedBox(width: 10),
-            Container(width: 4, height: 20, color: c.gold, margin: const EdgeInsets.only(right: 10)),
+            Container(width: 4, height: 20, color: c.terracotta, margin: const EdgeInsets.only(right: 10)),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('WHY WE CONFESS', style: TextStyle(fontSize: 15, color: c.text, letterSpacing: 2, fontWeight: FontWeight.w800)),
               Text('ስለ ንስሐ — The Sacrament of Repentance', style: TextStyle(fontSize: 11, color: c.muted, fontStyle: FontStyle.italic)),
@@ -6307,7 +6453,7 @@ class ConfessionGuideScreen extends StatelessWidget {
     padding: EdgeInsets.only(bottom: last ? 0 : 16),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Container(width: 26, height: 26, decoration: BoxDecoration(gradient: LinearGradient(colors: [const Color(0xFFE3C878), c.gold]), shape: BoxShape.circle),
-        child: Center(child: Text(n, style: TextStyle(color: isDark ? const Color(0xFF0F0505) : Colors.white, fontSize: 13, fontWeight: FontWeight.w900)))),
+        child: Center(child: Text(n, style: TextStyle(color: isDark ? const Color(0xFF1B120B) : Colors.white, fontSize: 13, fontWeight: FontWeight.w900)))),
       const SizedBox(width: 12),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(en, style: TextStyle(fontSize: 13.5, color: c.text, fontWeight: FontWeight.w700)),
@@ -6359,7 +6505,7 @@ class _ConfessionHistoryScreenState extends State<ConfessionHistoryScreen> {
   void initState() { super.initState(); _loadHistory(); }
 
   Future<void> _loadHistory() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     final raw = prefs.getString('confession_history') ?? '[]';
     final list = jsonDecode(raw) as List;
     setState(() => _history = list.map((e) => Map<String, dynamic>.from(e)).toList());
@@ -6367,7 +6513,7 @@ class _ConfessionHistoryScreenState extends State<ConfessionHistoryScreen> {
 
   Future<void> _deleteEntry(int index) async {
     setState(() => _history.removeAt(index));
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     await prefs.setString('confession_history', jsonEncode(_history));
   }
 
@@ -6394,7 +6540,7 @@ class _ConfessionHistoryScreenState extends State<ConfessionHistoryScreen> {
                 child: Icon(Icons.arrow_back_ios, color: c.gold, size: 20),
               ),
               const SizedBox(width: 12),
-              Container(width: 4, height: 20, color: c.gold, margin: const EdgeInsets.only(right: 10)),
+              Container(width: 4, height: 20, color: c.terracotta, margin: const EdgeInsets.only(right: 10)),
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('SAVED CONFESSIONS', style: TextStyle(fontSize: 16, color: c.text, letterSpacing: 2, fontWeight: FontWeight.w800)),
                 Text('የተቀመጡ ኑዛዜዎች', style: TextStyle(fontSize: 12, color: c.muted, fontStyle: FontStyle.italic)),
@@ -6584,7 +6730,7 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
 
   // ── Persistence ──
   Future<void> _loadSaved() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     setState(() {
       _recents = prefs.getStringList('map_recents') ?? [];
       final favRaw = prefs.getString('map_favorites');
@@ -6599,7 +6745,7 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
     _recents.remove(q);
     _recents.insert(0, q);
     if (_recents.length > 8) _recents = _recents.sublist(0, 8);
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     await prefs.setStringList('map_recents', _recents);
   }
 
@@ -6614,7 +6760,7 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
         _favorites.insert(0, p);
       }
     });
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     await prefs.setString('map_favorites', jsonEncode(_favorites));
   }
 
@@ -7955,7 +8101,7 @@ class SaintStoryScreen extends StatelessWidget {
           child: Row(children: [
             GestureDetector(onTap: () => Navigator.pop(context), child: Icon(Icons.arrow_back_ios, color: c.gold, size: 20)),
             const SizedBox(width: 12),
-            Container(width: 4, height: 20, color: c.gold, margin: const EdgeInsets.only(right: 10)),
+            Container(width: 4, height: 20, color: c.terracotta, margin: const EdgeInsets.only(right: 10)),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('SYNAXARIUM', style: TextStyle(fontSize: 13, color: c.text, letterSpacing: 2, fontWeight: FontWeight.w800)),
               Text('ስንክሳር', style: TextStyle(fontSize: 11, color: c.muted, fontStyle: FontStyle.italic)),
@@ -8046,37 +8192,44 @@ class _MoreScreenState extends State<MoreScreen> {
   void initState() { super.initState(); _loadPrefs(); }
 
   Future<void> _loadPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('user_profile');
+    final prefs = await AccountPreferences.load();
+    final user = FirebaseAuth.instance.currentUser;
+    Map<String, dynamic>? data;
+    if (user != null) {
+      try { data = (await FirebaseFirestore.instance.collection('users').doc(user.uid).get()).data(); }
+      on FirebaseException { /* Profile details are optional when offline. */ }
+    }
+    if (!mounted) return;
     setState(() {
       _notificationsEnabled = prefs.getBool('notifications_enabled') ?? true;
       _fontSize = prefs.getDouble('font_size') ?? 1.0;
-      if (raw != null) _profile = UserProfile.fromJson(jsonDecode(raw));
+      if (data != null) _profile = UserProfile.fromJson(data);
     });
   }
 
   Future<void> _saveNotif(bool val) async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     await prefs.setBool('notifications_enabled', val);
     setState(() => _notificationsEnabled = val);
     if (!val) await notificationsPlugin.cancelAll();
   }
 
   Future<void> _saveAngelVisible(bool val) async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     await prefs.setBool('angel_visible', val);
     angelVisibleNotifier.value = val;
   }
 
   Future<void> _saveFontSize(double val) async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     await prefs.setDouble('font_size', val);
     setState(() => _fontSize = val);
     fontSizeNotifier.value = val;
   }
 
   Future<void> _logout() async {
-    await FirebaseAuth.instance.signOut();
+    try { await notificationsPlugin.cancelAll(); }
+    finally { await FirebaseAuth.instance.signOut(); }
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const YenefsAbatApp()),
@@ -8101,7 +8254,7 @@ class _MoreScreenState extends State<MoreScreen> {
         const SizedBox(height: 10),
         Text('You can also share via Xender, Bluetooth, WhatsApp, Telegram and other apps.', style: TextStyle(color: c.muted, fontSize: 12)),
       ]),
-      actions: [GestureDetector(onTap: () => Navigator.pop(ctx), child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)), child: Text('OK', style: TextStyle(color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w700))))],
+      actions: [GestureDetector(onTap: () => Navigator.pop(ctx), child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)), child: Text('OK', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))))],
     ));
   }
 
@@ -8126,7 +8279,7 @@ class _MoreScreenState extends State<MoreScreen> {
         const SizedBox(height: 10),
         Text('Version 1.1.0', style: TextStyle(color: c.muted, fontSize: 12)),
       ])),
-      actions: [GestureDetector(onTap: () => Navigator.pop(ctx), child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)), child: Text('Close', style: TextStyle(color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w700))))],
+      actions: [GestureDetector(onTap: () => Navigator.pop(ctx), child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)), child: Text('Close', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))))],
     ));
   }
 
@@ -8140,7 +8293,7 @@ class _MoreScreenState extends State<MoreScreen> {
         'Copyright (c) 2026 Finote Yared Abenet School\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files, to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software.\n\nTHE SOFTWARE IS PROVIDED AS IS, WITHOUT WARRANTY OF ANY KIND.',
         style: TextStyle(fontSize: 12, color: c.muted, height: 1.6),
       )),
-      actions: [GestureDetector(onTap: () => Navigator.pop(ctx), child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)), child: Text('Close', style: TextStyle(color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w700))))],
+      actions: [GestureDetector(onTap: () => Navigator.pop(ctx), child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)), child: Text('Close', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))))],
     ));
   }
 
@@ -8151,10 +8304,10 @@ class _MoreScreenState extends State<MoreScreen> {
       backgroundColor: c.bg,
       body: SafeArea(child: Column(children: [
         Container(color: c.hero, padding: const EdgeInsets.fromLTRB(16, 16, 16, 16), child: Row(children: [
-          Container(width: 4, height: 20, color: c.gold, margin: const EdgeInsets.only(right: 10)),
+          Container(width: 4, height: 20, color: c.terracotta, margin: const EdgeInsets.only(right: 10)),
           Text('MORE', style: TextStyle(fontSize: 16, color: c.text, letterSpacing: 3, fontWeight: FontWeight.w800)),
         ])),
-        Divider(color: c.border, height: 0.5),
+        ManuscriptBand(isDark: widget.isDark),
         Expanded(child: SingleChildScrollView(padding: const EdgeInsets.all(14), child: Column(children: [
           _sectionLabel('ACCOUNT', c),
           _settingsCard(c, children: [
@@ -8281,15 +8434,15 @@ class _MoreScreenState extends State<MoreScreen> {
 
   Widget _sectionLabel(String t, AppColors c) => Padding(
     padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-    child: Row(children: [
-      Container(width: 3, height: 12, color: c.gold, margin: const EdgeInsets.only(right: 8)),
-      Text(t, style: TextStyle(fontSize: 10, color: c.label, letterSpacing: 3, fontWeight: FontWeight.w700)),
-    ]),
+    child: ManuscriptHeading(t, c),
   );
 
-  Widget _settingsCard(AppColors c, {required List<Widget> children}) => Container(
-    decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(16), border: Border.all(color: c.border, width: 0.5), boxShadow: [BoxShadow(color: Colors.black.withAlpha(10), blurRadius: 8, offset: const Offset(0, 2))]),
-    child: Column(children: children),
+  Widget _settingsCard(AppColors c, {required List<Widget> children}) => ManuscriptFrame(
+    isDark: widget.isDark,
+    child: Container(
+      decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(16), border: Border.all(color: c.border, width: 0.5), boxShadow: [BoxShadow(color: Colors.black.withAlpha(10), blurRadius: 8, offset: const Offset(0, 2))]),
+      child: Column(children: children),
+    ),
   );
 
   Widget _actionRow(String label, IconData icon, AppColors c, Color iconColor, VoidCallback onTap) => GestureDetector(
@@ -8354,7 +8507,7 @@ class _FastingTrackerScreenState extends State<FastingTrackerScreen> {
   }
 
   Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     final streak = prefs.getInt('fast_streak_count') ?? 0;
     final longest = prefs.getInt('fast_streak_longest') ?? 0;
     final lastKey = prefs.getString('fast_streak_last_checkin');
@@ -8386,7 +8539,7 @@ class _FastingTrackerScreenState extends State<FastingTrackerScreen> {
 
   Future<void> _checkIn() async {
     if (_checkedInToday || !isFastingDay(DateTime.now())) return;
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     final newStreak = _streak + 1;
     final newLongest = newStreak > _longest ? newStreak : _longest;
     await prefs.setInt('fast_streak_count', newStreak);
@@ -8470,7 +8623,7 @@ class _FastingTrackerScreenState extends State<FastingTrackerScreen> {
                         ])
                       : Text(fasting ? "I'm Fasting Today" : 'No fast today',
                           style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800,
-                            color: fasting ? (widget.isDark ? const Color(0xFF0F0505) : Colors.white) : c.muted)),
+                            color: fasting ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.muted)),
                     ),
                   ),
                 ),
@@ -8594,7 +8747,7 @@ class _FastingTrackerScreenState extends State<FastingTrackerScreen> {
         ])),
         if (active)
           Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)),
-            child: Text('NOW', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: widget.isDark ? const Color(0xFF0F0505) : Colors.white)))
+            child: Text('NOW', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white)))
         else if (past)
           Icon(Icons.check_circle_outline, color: c.muted, size: 16)
         else
@@ -8630,7 +8783,7 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
   }
 
   Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     if (!mounted) return;
     setState(() {
       _streak = prefs.getInt('fast_streak_count') ?? 0;
@@ -8674,7 +8827,7 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
             Text('SHARE CARD', style: TextStyle(fontSize: 15, color: c.text, letterSpacing: 2, fontWeight: FontWeight.w800)),
           ]),
         ),
-        Divider(color: c.border, height: 0.5),
+        ManuscriptBand(isDark: widget.isDark),
         Expanded(child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: Column(children: [
@@ -8701,9 +8854,9 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
                 child: Center(child: _sharing
                   ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
                   : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      Icon(Icons.ios_share_rounded, color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, size: 20),
+                      Icon(Icons.ios_share_rounded, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, size: 20),
                       const SizedBox(width: 8),
-                      Text('Share', style: TextStyle(color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+                      Text('Share', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
                     ])),
               ),
             ),
@@ -8722,7 +8875,7 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
         border: Border.all(color: active ? c.gold : c.border, width: 0.5),
       ),
       child: Center(child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
-        color: active ? (widget.isDark ? const Color(0xFF0F0505) : Colors.white) : c.muted))),
+        color: active ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.muted))),
     ),
   );
 
@@ -8791,7 +8944,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
   }
 
   Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     setState(() {
       _unlocked = (prefs.getStringList('achievements_unlocked') ?? []).toSet();
       _loaded = true;
@@ -8885,7 +9038,7 @@ class SupportUsScreen extends StatelessWidget {
             Text('SUPPORT US', style: TextStyle(fontSize: 16, color: c.text, letterSpacing: 2, fontWeight: FontWeight.w800)),
           ]),
         ),
-        Divider(color: c.border, height: 0.5),
+        ManuscriptBand(isDark: isDark),
         Expanded(child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(children: [
@@ -8935,7 +9088,7 @@ class SupportUsScreen extends StatelessWidget {
                   const Icon(Icons.favorite, color: Colors.white, size: 20),
                   const SizedBox(width: 10),
                   Text('SUPPORT ON GOFUNDME', style: TextStyle(fontSize: 14, letterSpacing: 1.5, fontWeight: FontWeight.w800,
-                    color: isDark ? const Color(0xFF0F0505) : Colors.white)),
+                    color: isDark ? const Color(0xFF1B120B) : Colors.white)),
                 ]),
               ),
             ),
@@ -8986,36 +9139,12 @@ class _FamilyScreenState extends State<FamilyScreen> {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final name = _nameCtrl.text.trim();
     if (uid == null) { _showError('Please sign in before creating a family.'); return; }
-    if (name.isEmpty) { _showError('Please enter a family name.'); return; }
+    if (name.isEmpty || name.length > 80) { _showError('Enter a family name of 1–80 characters.'); return; }
     setState(() => _busy = true);
     try {
-      // Invite codes are looked up by document ID (see inviteCodes/{code}
-      // in firestore.rules) so a collision check is a plain get(), not a
-      // query — queries against a members-only-gated collection are
-      // rejected by Firestore outright, which is exactly what was
-      // surfacing as "no connection" before this fix.
-      String code = generateInviteCode();
-      for (int i = 0; i < 5; i++) {
-        final existing = await FirebaseFirestore.instance.collection('inviteCodes').doc(code).get();
-        if (!existing.exists) break;
-        code = generateInviteCode();
-      }
-      final familyRef = FirebaseFirestore.instance.collection('families').doc();
-      final batch = FirebaseFirestore.instance.batch();
-      batch.set(familyRef, {
-        'name': name,
-        'createdBy': uid,
-        'memberUids': [uid],
-        'inviteCode': code,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-      batch.set(FirebaseFirestore.instance.collection('inviteCodes').doc(code), {
-        'familyId': familyRef.id,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-      await batch.commit();
-      await FirebaseFirestore.instance.collection('users').doc(uid).update({'familyId': familyRef.id});
-      if (mounted) setState(() { _familyId = familyRef.id; _busy = false; });
+      final result = await _api('family', {'action': 'create', 'name': name});
+      final familyId = result['familyId'] as String;
+      if (mounted) setState(() { _familyId = familyId; _busy = false; });
     } catch (e) {
       if (mounted) { setState(() => _busy = false); _showError(_firestoreErrorMessage(e, action: 'create')); }
     }
@@ -9028,14 +9157,8 @@ class _FamilyScreenState extends State<FamilyScreen> {
     if (code.isEmpty) { _showError('Please enter an invite code.'); return; }
     setState(() => _busy = true);
     try {
-      final indexDoc = await FirebaseFirestore.instance.collection('inviteCodes').doc(code).get();
-      final familyId = indexDoc.data()?['familyId'] as String?;
-      if (!indexDoc.exists || familyId == null) {
-        if (mounted) { setState(() => _busy = false); _showError('No family found with that code. Double-check and try again.'); }
-        return;
-      }
-      await FirebaseFirestore.instance.collection('families').doc(familyId).update({'memberUids': FieldValue.arrayUnion([uid])});
-      await FirebaseFirestore.instance.collection('users').doc(uid).update({'familyId': familyId});
+      final result = await _api('family', {'action': 'join', 'code': code});
+      final familyId = result['familyId'] as String;
       if (mounted) setState(() { _familyId = familyId; _busy = false; });
     } catch (e) {
       if (mounted) { setState(() => _busy = false); _showError(_firestoreErrorMessage(e, action: 'join')); }
@@ -9046,8 +9169,13 @@ class _FamilyScreenState extends State<FamilyScreen> {
   /// generic "connection" message — logs the real FirebaseException code
   /// so it shows up in `flutter logs`/Logcat for debugging.
   String _firestoreErrorMessage(Object e, {required String action}) {
+    if (e is _ApiFailure) {
+      if (e.status == 429) return 'Too many attempts. Try again later.';
+      if (e.status == 404) return 'Family or invite unavailable.';
+      if (e.status == 409) return 'Check your current family before trying again.';
+    }
     if (e is FirebaseException) {
-      debugPrint('Family $action failed — FirebaseException code=${e.code} message=${e.message}');
+      if (kDebugMode) debugPrint('Family $action failed — FirebaseException code=${e.code} message=${e.message}');
       switch (e.code) {
         case 'permission-denied':
           return "Permission denied. Your Firestore security rules may not be published yet — see firestore.rules and run 'firebase deploy --only firestore:rules'.";
@@ -9061,7 +9189,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
           return 'Could not $action the family (${e.code}). Please try again.';
       }
     }
-    debugPrint('Family $action failed — non-Firebase error: $e');
+    if (kDebugMode) debugPrint('Family $action failed — non-Firebase error: $e');
     return 'Could not $action the family. Please try again.';
   }
 
@@ -9087,7 +9215,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
             ]),
           ]),
         ),
-        Divider(color: c.border, height: 0.5),
+        ManuscriptBand(isDark: widget.isDark),
         Expanded(
           child: _loading
               ? Center(child: CircularProgressIndicator(color: c.gold))
@@ -9141,8 +9269,8 @@ class _FamilyScreenState extends State<FamilyScreen> {
               width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 12),
               decoration: BoxDecoration(color: c.gold.withAlpha(_busy ? 160 : 255), borderRadius: BorderRadius.circular(10)),
               child: Center(child: _busy
-                  ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: widget.isDark ? const Color(0xFF0F0505) : Colors.white))
-                  : Text('Create Family', style: TextStyle(color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w700))),
+                  ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white))
+                  : Text('Create Family', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))),
             ),
           ),
         ]),
@@ -9204,30 +9332,29 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
   }
 
   Future<void> _loadGroup() async {
-    final doc = await FirebaseFirestore.instance.collection('families').doc(widget.familyId).get();
-    if (!doc.exists) return;
-    final group = FamilyGroup.fromDoc(doc);
-    final userDocs = await Future.wait(group.memberUids.map((uid) => FirebaseFirestore.instance.collection('users').doc(uid).get()));
-    final members = <FamilyMember>[];
-    for (final ud in userDocs) {
-      final j = ud.data();
-      if (j == null) continue;
-      final name = (j['name'] as String?);
-      members.add(FamilyMember(
-        uid: ud.id,
-        name: (name != null && name.trim().isNotEmpty) ? name : 'Member',
-        streak: (j['currentStreak'] as int?) ?? 0,
-        prayedToday: j['lastCheckInDate'] == _todayKey,
-      ));
+    try {
+      final doc = await FirebaseFirestore.instance.collection('families').doc(widget.familyId).get();
+      if (!doc.exists) throw StateError('Family unavailable');
+      final group = FamilyGroup.fromDoc(doc);
+      final result = await _api('family', {'action': 'members', 'familyId': group.id});
+      final members = (result['members'] as List).map((j) => FamilyMember(
+        uid: j['uid'] as String, name: j['name'] as String? ?? 'Member',
+        streak: j['currentStreak'] as int? ?? 0, prayedToday: j['lastCheckInDate'] == _todayKey,
+      )).toList();
+      if (mounted) setState(() { _group = group; _members = members; _loadingMembers = false; });
+    } catch (_) {
+      if (mounted) setState(() => _loadingMembers = false);
     }
-    if (mounted) setState(() { _group = group; _members = members; _loadingMembers = false; });
   }
 
   Future<void> _leaveFamily() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || _group == null) return;
-    await FirebaseFirestore.instance.collection('families').doc(_group!.id).update({'memberUids': FieldValue.arrayRemove([uid])});
-    await FirebaseFirestore.instance.collection('users').doc(uid).update({'familyId': null});
+    final db = FirebaseFirestore.instance;
+    final batch = db.batch();
+    batch.update(db.collection('families').doc(_group!.id), {'memberUids': FieldValue.arrayRemove([uid])});
+    batch.update(db.collection('users').doc(uid), {'familyId': null});
+    await batch.commit();
     widget.onLeft();
   }
 
@@ -9265,7 +9392,7 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
             Text('New Prayer Request', style: TextStyle(color: c.text, fontWeight: FontWeight.w700, fontSize: 15)),
             const SizedBox(height: 12),
             TextField(
-              controller: _requestCtrl, maxLines: 3, style: TextStyle(color: c.text),
+              controller: _requestCtrl, maxLength: 1000, maxLines: 3, style: TextStyle(color: c.text),
               decoration: InputDecoration(
                 hintText: 'What would you like your family to pray for?', hintStyle: TextStyle(color: c.muted),
                 filled: true, fillColor: c.bg,
@@ -9279,7 +9406,7 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
               child: Container(
                 width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 12),
                 decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(10)),
-                child: Center(child: Text('Share with Family', style: TextStyle(color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w700))),
+                child: Center(child: Text('Share with Family', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))),
               ),
             ),
             const SizedBox(height: 10),
@@ -9292,6 +9419,9 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
   @override
   Widget build(BuildContext context) {
     final c = AppColors(widget.isDark);
+    if (_group == null && !_loadingMembers) {
+      return Center(child: TextButton(onPressed: _loadGroup, child: const Text('Could not load this family. Retry')));
+    }
     if (_group == null) return Center(child: CircularProgressIndicator(color: c.gold));
     final feast = nextMajorFeast();
     return RefreshIndicator(
@@ -9305,14 +9435,14 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
             decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFFE3C878), Color(0xFFC9A84C), Color(0xFFA98937)]), borderRadius: BorderRadius.circular(16)),
             child: Row(children: [
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_group!.name, style: TextStyle(color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
+                Text(_group!.name, style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
                 const SizedBox(height: 4),
                 Text('Invite code: ${_group!.inviteCode}',
-                    style: TextStyle(color: (widget.isDark ? const Color(0xFF0F0505) : Colors.white).withAlpha(220), fontSize: 13, letterSpacing: 1.5, fontWeight: FontWeight.w600)),
+                    style: TextStyle(color: (widget.isDark ? const Color(0xFF1B120B) : Colors.white).withAlpha(220), fontSize: 13, letterSpacing: 1.5, fontWeight: FontWeight.w600)),
               ])),
               GestureDetector(
                 onTap: () => Share.share('Join our family on Yenefs Abat! Use invite code: ${_group!.inviteCode}'),
-                child: Icon(Icons.share, color: widget.isDark ? const Color(0xFF0F0505) : Colors.white),
+                child: Icon(Icons.share, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white),
               ),
             ]),
           ),
@@ -9475,7 +9605,7 @@ class _FocusSetupScreenState extends State<FocusSetupScreen> {
             ]),
           ]),
         ),
-        Divider(color: c.border, height: 0.5),
+        ManuscriptBand(isDark: widget.isDark),
         Expanded(child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(children: [
@@ -9508,7 +9638,7 @@ class _FocusSetupScreenState extends State<FocusSetupScreen> {
                     border: Border.all(color: c.gold, width: _minutes == m ? 0 : 0.5),
                   ),
                   child: Center(child: Text('$m\nmin', textAlign: TextAlign.center,
-                    style: TextStyle(color: _minutes == m ? (widget.isDark ? const Color(0xFF0F0505) : Colors.white) : c.text, fontWeight: FontWeight.w700, fontSize: 13, height: 1.2))),
+                    style: TextStyle(color: _minutes == m ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.text, fontWeight: FontWeight.w700, fontSize: 13, height: 1.2))),
                 ),
               ),
             ).toList()),
@@ -9526,7 +9656,7 @@ class _FocusSetupScreenState extends State<FocusSetupScreen> {
                   boxShadow: [BoxShadow(color: c.gold.withAlpha(110), blurRadius: 16, offset: const Offset(0, 6))],
                 ),
                 child: Center(child: Text('BEGIN FOCUS SESSION',
-                  style: TextStyle(fontSize: 14, letterSpacing: 1.5, fontWeight: FontWeight.w800, color: widget.isDark ? const Color(0xFF0F0505) : Colors.white))),
+                  style: TextStyle(fontSize: 14, letterSpacing: 1.5, fontWeight: FontWeight.w800, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white))),
               ),
             ),
           ]),
@@ -9573,7 +9703,7 @@ class _FocusModeScreenState extends State<FocusModeScreen> with SingleTickerProv
   }
 
   Future<void> _complete() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     final count = (prefs.getInt('focus_sessions_completed') ?? 0) + 1;
     await prefs.setInt('focus_sessions_completed', count);
     if (!mounted) return;
@@ -9663,7 +9793,7 @@ class _FocusModeScreenState extends State<FocusModeScreen> with SingleTickerProv
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 14),
                     decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFFE3C878), Color(0xFFC9A84C), Color(0xFFA98937)]), borderRadius: BorderRadius.circular(30)),
-                    child: const Text('Done', style: TextStyle(color: Color(0xFF0F0505), fontWeight: FontWeight.w800, fontSize: 15)),
+                    child: const Text('Done', style: TextStyle(color: Color(0xFF1B120B), fontWeight: FontWeight.w800, fontSize: 15)),
                   ),
                 )
               else
@@ -9871,7 +10001,7 @@ class ReflectionJournalEntry {
 }
 
 Future<void> _saveReflectionJournalEntry(ReflectionJournalEntry entry) async {
-  final prefs = await SharedPreferences.getInstance();
+  final prefs = await AccountPreferences.load();
   final raw = prefs.getString('reflection_journal');
   final list = raw != null ? (jsonDecode(raw) as List) : [];
   list.add(entry.toJson());
@@ -10096,7 +10226,7 @@ class _ReflectionGateScreenState extends State<ReflectionGateScreen> {
     child: Container(
       width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 15),
       decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFFE3C878), Color(0xFFC9A84C), Color(0xFFA98937)]), borderRadius: BorderRadius.circular(14)),
-      child: Center(child: Text(label, style: const TextStyle(color: Color(0xFF0F0505), fontWeight: FontWeight.w800, fontSize: 14))),
+      child: Center(child: Text(label, style: const TextStyle(color: Color(0xFF1B120B), fontWeight: FontWeight.w800, fontSize: 14))),
     ),
   );
 }
@@ -10116,7 +10246,7 @@ class _ReflectionJournalScreenState extends State<ReflectionJournalScreen> {
   void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     final raw = prefs.getString('reflection_journal');
     if (raw != null) {
       final list = jsonDecode(raw) as List;
@@ -10142,7 +10272,7 @@ class _ReflectionJournalScreenState extends State<ReflectionJournalScreen> {
             ]),
           ]),
         ),
-        Divider(color: c.border, height: 0.5),
+        ManuscriptBand(isDark: widget.isDark),
         Expanded(
           child: !_loaded
               ? Center(child: CircularProgressIndicator(color: c.gold))
@@ -10196,9 +10326,9 @@ class _ReflectionJournalScreenState extends State<ReflectionJournalScreen> {
 // ═══════════════════════════════════════════════
 // AI ASSISTANT — የነፍስ አባት አማካሪ (Spiritual Q&A Helper)
 //
-// General-guidance only — see aiSystemPrompt (top of file) and the in-UI
+// General-guidance only — see the server-side system prompt and the in-UI
 // disclaimer below. Never presents itself as a substitute for a real
-// spiritual father. If GEMINI_API_KEY is empty, no network call is made.
+// spiritual father. The authenticated backend holds the provider credential.
 // ═══════════════════════════════════════════════
 
 class ChatMessage {
@@ -10231,98 +10361,26 @@ class AiResult {
   const AiResult({required this.kind, required this.text, this.questionsRemainingToday});
 }
 
-String _aiDateKey(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-
-/// Per-user daily question cap — the Gemini free tier is shared across
-/// every install of this app, so each signed-in user gets a small personal
-/// budget rather than one person being able to exhaust it for everyone.
-/// Local-first (SharedPreferences) for instant checks, mirrored to
-/// users/{uid} in Firestore (best-effort) so the count survives reinstalls.
-class AiRateLimiter {
-  static const int dailyLimit = 5;
-
-  static Future<int> remainingToday() async {
-    final prefs = await SharedPreferences.getInstance();
-    final today = _aiDateKey(DateTime.now());
-    final used = (prefs.getString('ai_questions_date') == today) ? (prefs.getInt('ai_questions_today') ?? 0) : 0;
-    return (dailyLimit - used).clamp(0, dailyLimit);
-  }
-
-  /// Consumes one question for today. Returns the remaining count after
-  /// consuming, or null if today's limit was already reached.
-  static Future<int?> tryConsume() async {
-    final prefs = await SharedPreferences.getInstance();
-    final today = _aiDateKey(DateTime.now());
-    final used = (prefs.getString('ai_questions_date') == today) ? (prefs.getInt('ai_questions_today') ?? 0) : 0;
-    if (used >= dailyLimit) return null;
-    final newUsed = used + 1;
-    await prefs.setString('ai_questions_date', today);
-    await prefs.setInt('ai_questions_today', newUsed);
-    _mirrorToFirestore(today, newUsed);
-    return dailyLimit - newUsed;
-  }
-
-  /// Gives back a consumed question when a call failed for reasons that
-  /// were not the user's fault (offline, timeout, a broken response) —
-  /// only a genuine reply, a hit against Gemini's own rate limit, or the
-  /// local daily cap should actually spend the user's budget.
-  static Future<void> refundOne() async {
-    final prefs = await SharedPreferences.getInstance();
-    final today = _aiDateKey(DateTime.now());
-    if (prefs.getString('ai_questions_date') != today) return;
-    final used = prefs.getInt('ai_questions_today') ?? 0;
-    if (used <= 0) return;
-    final newUsed = used - 1;
-    await prefs.setInt('ai_questions_today', newUsed);
-    _mirrorToFirestore(today, newUsed);
-  }
-
-  static void _mirrorToFirestore(String today, int used) {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
-    unawaited(FirebaseFirestore.instance.collection('users').doc(uid)
-        .update({'aiQuestionsToday': used, 'aiQuestionsDate': today}).catchError((_) {}));
-  }
-
-  /// Pulls the Firestore-mirrored count down to local storage if it's
-  /// higher than what's stored locally for today — covers the reinstall
-  /// case, where local prefs reset but the Firestore doc still remembers.
-  static Future<void> syncFromFirestore() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
-    try {
-      final doc = await FirebaseFirestore.instance.collection('users').doc(uid).get();
-      final remoteDate = doc.data()?['aiQuestionsDate'] as String?;
-      final remoteUsed = doc.data()?['aiQuestionsToday'] as int?;
-      final today = _aiDateKey(DateTime.now());
-      if (remoteDate != today || remoteUsed == null) return;
-      final prefs = await SharedPreferences.getInstance();
-      final localUsed = (prefs.getString('ai_questions_date') == today) ? (prefs.getInt('ai_questions_today') ?? 0) : 0;
-      if (remoteUsed > localUsed) {
-        await prefs.setString('ai_questions_date', today);
-        await prefs.setInt('ai_questions_today', remoteUsed);
-      }
-    } catch (_) {
-      // Offline or no doc yet — local-first state is still correct enough.
-    }
-  }
+class _ApiFailure implements Exception {
+  final int status;
+  const _ApiFailure(this.status);
 }
 
-/// All Gemini network calls live here so that migrating to a Firebase
-/// Cloud Function later (see the security note on GEMINI_API_KEY above) is
-/// a change to this one class, not a hunt through the UI code.
+Future<Map<String, dynamic>> _api(String endpoint, Map<String, dynamic> body) async {
+  final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+  if (token == null) throw const _ApiFailure(401);
+  final project = Firebase.app().options.projectId;
+  final response = await http.post(Uri.https('us-central1-$project.cloudfunctions.net', '/$endpoint'),
+    headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+    body: jsonEncode(body),
+  ).timeout(const Duration(seconds: 40));
+  if (response.statusCode != 200) throw _ApiFailure(response.statusCode);
+  return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+}
+
 class GeminiService {
-  // gemini-2.5-flash was retired ("no longer available to new users" per
-  // the API's own error) — Google's current Flash model as of this build.
-  static const String _model = 'gemini-3.6-flash';
-  static const Duration _timeout = Duration(seconds: 30);
-  static const int _maxRetries = 2;
-
-  static bool get isConfigured => GEMINI_API_KEY.trim().isNotEmpty;
-
-  static const _notConfiguredMessage = "The assistant isn't available yet.\nረዳቱ ገና ዝግጁ አይደለም።";
+  static bool get isConfigured => FirebaseAuth.instance.currentUser?.emailVerified == true;
   static const _dailyLimitMessage = "You've used today's questions. The assistant will be ready again tomorrow 🕊️ — for anything urgent, please speak with your spiritual father.\n\nዛሬ የተፈቀደልዎትን ጥያቄዎች ተጠቅመዋል። ረዳቱ ነገ እንደገና ዝግጁ ይሆናል 🕊️ — ለአስቸኳይ ጉዳይ እባክዎ የነፍስ አባትዎን ያነጋግሩ።";
-  static const _quotaMessage = "The assistant is resting right now. Please try again in a little while 🕊️\n\nረዳቱ አሁን እያረፈ ነው። እባክዎ ትንሽ ቆይተው ደግመው ይሞክሩ 🕊️";
   static const _offlineMessage = "You appear to be offline. Please check your connection.\n\nበመስመር ላይ አይመስሉም። እባክዎ ግንኙነትዎን ያረጋግጡ።";
   static const _timeoutMessage = "That took too long. Please try again.\n\nይህ በጣም ረጅም ጊዜ ወስዷል። እባክዎ ደግመው ይሞክሩ።";
   static const _apiErrorMessage = "Something went wrong. Please try again shortly.\n\nችግር ተፈጥሯል። እባክዎ ትንሽ ቆይተው ደግመው ይሞክሩ።";
@@ -10331,78 +10389,27 @@ class GeminiService {
   /// context. Never throws — every failure mode maps to a graceful,
   /// bilingual AiResult instead.
   static Future<AiResult> ask(List<ChatMessage> history, String question) async {
-    if (!isConfigured) return const AiResult(kind: AiResultKind.notConfigured, text: _notConfiguredMessage);
-
-    final remaining = await AiRateLimiter.tryConsume();
-    if (remaining == null) return const AiResult(kind: AiResultKind.rateLimited, text: _dailyLimitMessage);
-
-    final contents = _buildContents(history, question);
-    for (int attempt = 0; attempt <= _maxRetries; attempt++) {
-      try {
-        final uri = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$_model:generateContent?key=$GEMINI_API_KEY');
-        final response = await http.post(
-          uri,
-          headers: {'content-type': 'application/json'},
-          body: jsonEncode({
-            'system_instruction': {'parts': [{'text': aiSystemPrompt}]},
-            'contents': contents,
-            'generationConfig': {'maxOutputTokens': 500},
-          }),
-        ).timeout(_timeout);
-
-        if (response.statusCode == 429) {
-          return AiResult(kind: AiResultKind.rateLimited, text: _quotaMessage, questionsRemainingToday: remaining);
-        }
-        if (response.statusCode >= 500 && attempt < _maxRetries) {
-          await Future.delayed(Duration(milliseconds: 400 * (1 << attempt)));
-          continue;
-        }
-        if (response.statusCode != 200) {
-          await AiRateLimiter.refundOne();
-          return AiResult(kind: AiResultKind.apiError, text: _apiErrorMessage, questionsRemainingToday: remaining + 1);
-        }
-
-        final text = _extractText(jsonDecode(response.body) as Map<String, dynamic>);
-        if (text == null || text.trim().isEmpty) {
-          await AiRateLimiter.refundOne();
-          return AiResult(kind: AiResultKind.apiError, text: _apiErrorMessage, questionsRemainingToday: remaining + 1);
-        }
-        return AiResult(kind: AiResultKind.ok, text: text.trim(), questionsRemainingToday: remaining);
-      } on TimeoutException {
-        if (attempt < _maxRetries) { await Future.delayed(Duration(milliseconds: 400 * (1 << attempt))); continue; }
-        await AiRateLimiter.refundOne();
-        return AiResult(kind: AiResultKind.timeout, text: _timeoutMessage, questionsRemainingToday: remaining + 1);
-      } on SocketException {
-        await AiRateLimiter.refundOne();
-        return AiResult(kind: AiResultKind.offline, text: _offlineMessage, questionsRemainingToday: remaining + 1);
-      } catch (e) {
-        if (attempt < _maxRetries) { await Future.delayed(Duration(milliseconds: 400 * (1 << attempt))); continue; }
-        debugPrint('Gemini call failed: $e');
-      }
-    }
-    await AiRateLimiter.refundOne();
-    return AiResult(kind: AiResultKind.apiError, text: _apiErrorMessage, questionsRemainingToday: remaining + 1);
-  }
-
-  static List<Map<String, dynamic>> _buildContents(List<ChatMessage> history, String question) {
     final recent = history.length > 10 ? history.sublist(history.length - 10) : history;
-    return [
-      ...recent.map((m) => {'role': m.role == 'user' ? 'user' : 'model', 'parts': [{'text': m.text}]}),
-      {'role': 'user', 'parts': [{'text': question}]},
-    ];
-  }
-
-  static String? _extractText(Map<String, dynamic> data) {
     try {
-      final candidates = data['candidates'] as List?;
-      if (candidates == null || candidates.isEmpty) return null;
-      final content = (candidates.first as Map<String, dynamic>)['content'] as Map<String, dynamic>?;
-      final parts = content?['parts'] as List?;
-      if (parts == null || parts.isEmpty) return null;
-      return (parts.first as Map<String, dynamic>)['text'] as String?;
+      final result = await _api('ask', {'messages': [
+        for (final m in recent) {'role': m.role == 'user' ? 'user' : 'model',
+          'text': m.text.length > 4000 ? m.text.substring(0, 4000) : m.text},
+        {'role': 'user', 'text': question},
+      ]});
+      return AiResult(kind: AiResultKind.ok, text: result['text'] as String,
+        questionsRemainingToday: result['remaining'] as int);
+    } on _ApiFailure catch (e) {
+      if (e.status == 429) {
+        return const AiResult(kind: AiResultKind.rateLimited, text: _dailyLimitMessage, questionsRemainingToday: 0);
+      }
+    } on TimeoutException {
+      return const AiResult(kind: AiResultKind.timeout, text: _timeoutMessage);
+    } on http.ClientException {
+      return const AiResult(kind: AiResultKind.offline, text: _offlineMessage);
     } catch (_) {
-      return null;
+      return const AiResult(kind: AiResultKind.apiError, text: _apiErrorMessage);
     }
+    return const AiResult(kind: AiResultKind.apiError, text: _apiErrorMessage);
   }
 }
 
@@ -10425,21 +10432,17 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     final raw = prefs.getString('ai_chat_history');
     if (raw != null) {
       final list = jsonDecode(raw) as List;
       _messages.addAll(list.map((e) => ChatMessage.fromJson(e)));
     }
-    if (GeminiService.isConfigured) {
-      await AiRateLimiter.syncFromFirestore();
-      _remainingToday = await AiRateLimiter.remainingToday();
-    }
     if (mounted) setState(() => _loaded = true);
   }
 
   Future<void> _persist() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     await prefs.setString('ai_chat_history', jsonEncode(_messages.map((m) => m.toJson()).toList()));
   }
 
@@ -10474,7 +10477,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   }
 
   Future<void> _clearHistory() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.load();
     await prefs.remove('ai_chat_history');
     if (mounted) setState(() => _messages.clear());
   }
@@ -10515,7 +10518,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
             ),
             if (GeminiService.isConfigured && _remainingToday != null) ...[
               const SizedBox(height: 6),
-              Text('$_remainingToday of ${AiRateLimiter.dailyLimit} questions left today 🕊️',
+              Text('$_remainingToday of 5 questions left today 🕊️',
                   style: TextStyle(color: c.gold, fontSize: 10.5, fontWeight: FontWeight.w600)),
             ],
           ]),
@@ -10592,7 +10595,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
         child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (!isUser) ...[Text('☩', style: TextStyle(fontSize: 14, color: c.gold)), const SizedBox(width: 8)],
           Flexible(child: Text(m.text,
-              style: TextStyle(color: isUser ? (widget.isDark ? const Color(0xFF0F0505) : Colors.white) : c.text, fontSize: 13.5, height: 1.5))),
+              style: TextStyle(color: isUser ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.text, fontSize: 13.5, height: 1.5))),
         ]),
       ),
     );
@@ -10636,7 +10639,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
             gradient: LinearGradient(colors: [Color(0xFFE3C878), Color(0xFFC9A84C), Color(0xFFA98937)]),
             shape: BoxShape.circle,
           ),
-          child: Icon(Icons.send, color: widget.isDark ? const Color(0xFF0F0505) : Colors.white, size: 18),
+          child: Icon(Icons.send, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, size: 18),
         ),
       ),
     ]),
