@@ -30,6 +30,8 @@ Each endpoint checks method, media type, body size and allowed browser origins. 
 
 ## Verification
 
+The backend CI job passed on a clean Linux runner with Node 22, Java 21 and local Auth/Firestore emulators. The suite covers verified sessions, membership transitions and closed invites, restricted profile projections, prayer ownership and atomic reactions, join limits and concurrent AI quotas. Provider responses use synthetic fixtures. [CI run](https://github.com/Bereket18x2/Yenefs-Abat/actions/runs/51126219390)
+
 Flutter 3.44.1 / Dart 3.12.1 analyzed cleanly. Two of four host tests passed (Pagume lengths and the Fasika/Lent fixture). Both Gregorian conversion fixtures failed. September 11, 2023 incorrectly maps to Meskerem 1, 2016, and the reverse conversion places Meskerem 1 one day early. Keep both tests active until the frontend correction lands.
 
 A clean npm install audited 225 packages with zero reported vulnerabilities after the lockfile update. OSV batch lookup returned no advisories for the 111 hosted Dart package/version pairs in pubspec.lock. Both are point-in-time results. A tracked-tree pattern check identified Firebase client configuration and no PEM private-key matches. Deployed credential restrictions and historical exposures require a separate review.

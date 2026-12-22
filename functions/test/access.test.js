@@ -23,6 +23,9 @@ global.fetch = (url, init) => {
   if (String(url).startsWith("https://generativelanguage.googleapis.com/")) {
     providerCalls.push(JSON.parse(init.body));
     if (providerMode === "timeout") return Promise.reject(new Error("private diagnostic"));
+    if (providerMode === "malformed") return Promise.resolve(Response.json({
+      candidates:[{finishReason:"STOP",content:{parts:[{text:{invalid:true}}]}}]
+    }));
     if (providerMode === "busy") return Promise.resolve(new Response(null, {status:429}));
     return Promise.resolve(Response.json({candidates:[{finishReason:providerMode === "ok" ? "STOP" : "SAFETY", content:{parts:[{text:"Test answer"}]}}]}));
   }
@@ -87,7 +90,7 @@ test("authenticated family access, private profiles, quotas and immutable prayer
   assert.equal((await call("ask",c.token,question)).status,403);
   assert.equal((await call("ask",null,question)).status,401);
   assert.equal((await call("family",a.token,{action:"members",familyId:[familyId]})).status,400);
-  for (const mode of ["timeout", "busy", "blocked"]) {
+  for (const mode of ["timeout", "busy", "blocked", "malformed"]) {
     providerMode = mode;
     const failed = await call("ask",b.token,question);
     assert.equal(failed.status,503);

@@ -124,7 +124,11 @@ async function generateAnswer(messages) {
     const candidate = (await response.json()).candidates?.[0];
     if (candidate?.finishReason !== "STOP") throw new Error();
     const parts = candidate.content?.parts;
-    const text = parts?.filter(p => !p.thought).map(p => p.text || "").join("").trim();
+    if (!Array.isArray(parts)) throw new Error();
+    const text = parts
+      .filter(part => !part?.thought && typeof part?.text === "string")
+      .map(part => part.text)
+      .join("").trim();
     if (!text) throw new Error();
     return text;
   } catch {
