@@ -1,208 +1,32 @@
-<div align="center">
+# Yenefs Abat · የነፍስ አባት
 
-<img src="assets/images/logo.png" width="150" height="150" style="border-radius: 50%;" alt="Yenefs Abat Logo"/>
+Yenefs Abat is a Flutter companion for Ethiopian Orthodox Tewahedo faithful. It includes prayer and penance reminders, private confession preparation, a reflection journal, Ethiopian calendar conversion, fasting periods and feast countdowns. Signed-in users can form family groups, share prayer requests and ask an educational AI assistant questions in Amharic or English.
 
-# YENEFS_ABAT — የነፍስ አባት
+Abenezer Mandefro and Bereket Elias developed the app at Finote Yared Abenet School of Jemo Medhanialem in Addis Ababa. The project is dedicated to የኔታ ዮሐንስ, teacher of the school and scholar of Degua.
 
-### A Spiritual Companion App for Ethiopian Orthodox Tewahedo Faithful
+## Where information goes
 
-[![Flutter](https://img.shields.io/badge/Flutter-3.12+-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
-[![Dart](https://img.shields.io/badge/Dart-3.0+-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
-[![License: MIT](https://img.shields.io/badge/License-MIT-C9A84C?style=for-the-badge)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://play.google.com/store)
+Confession preparation, reflections and chat history use account-prefixed device preferences. Family prayers and profiles use Firestore. Joining a family shares the user's name and streak activity with its members. Asking the AI sends the current question and recent conversation to a Cloud Function, which forwards message text to Gemini. The assistant provides general education. Personal spiritual guidance belongs with a qualified priest.
 
----
+## Development and testing
 
-*"ምንድን ነው ለሰው ነፍሱን ቢያተርፍ ዓለሙን ሁሉ ቢያተርፍ?"*
-**— ማቴዎስ 16:26**
+Use Flutter with Dart compatible with the constraint in pubspec.yaml, Node 22, Java 21 and Firebase CLI. From the repository root:
 
-</div>
-
----
-
-## 📖 About
-
-**Yenefs Abat (የነፍስ አባት)** is a spiritual companion mobile app built for members of the **Ethiopian Orthodox Tewahedo Church (EOTC)**. It helps believers track their confession, penance, daily prayers, and follow the rich EOTC liturgical calendar — all in one beautifully designed app.
-
-This app was created by students of **Finote Yared Abenet School of Jemo Medhanialem**, and is dedicated to **"የኔታ ዮሐንስ"** — Teacher of the Abenet School and Scholar of Degua.
-
-> ይህ መተግበሪያ በጀሞ መድኃኔዓለም የፍኖተ ያሬድ አቤኔት ትምህርት ቤት ተማሪዎች የተሠራ ሲሆን፣ ለአቤኔት ትምህርት ቤቱ መምህርና የድጓ ምሁር ለሆኑት ለ**"የኔታ ዮሐንስ"** የተሰጠ ትሩፋት ነው።
-
----
-
-## ✨ Features
-
-### 🕯️ Prayer Reminders
-- Set daily prayer times for **Morning, Noon, Evening and Night**
-- Beautiful alarm-style time picker
-- Church bell notification sound at each prayer time
-
-### 📿 Confession Guide (ኑዛዜ ዝርዝር)
-- Complete list of **28 sins** according to EOTC teaching
-- Both **Amharic and English** side by side
-- Tick each sin you have committed
-- Add personal notes to each sin
-- **Save** your confession list and return to it anytime
-- **Confession History** — view all your past saved confessions
-- One-tap **"I Confessed"** button that clears your list and records the date
-
-### 📜 Penance Tracker (የተሠጦት ቅኖና)
-- Add penance assigned by your priest
-- Types include: **ስግደት, ጾም, መዝሙረ ዳዊት, ቅዳሴ, ምጽዋት, ውዳሴ ማርያም** and more
-- Track progress with a visual progress bar
-- **+ Mark One Done** button for each session
-- When complete — notifies you to return to your priest
-
-### 📅 Ethiopian Orthodox Calendar
-- Full **Ethiopian Calendar** with all 13 months
-- Shows **saint and feast for every single day** when tapped
-- **Annual feasts highlighted in gold** (⭐) on the calendar grid
-- Scrollable list of all annual feasts for the current month
-- **Gregorian ↔ Ethiopian date converter**
-
-### 👤 Profile & Sign In
-- Personal profile with name, age, gender and church role
-- Roles: **ምዕመን, ዲያቆን, ካህን, የሰንበት ትምህርት ቤት ተማሪ, ዘማሪ, መርጌታ, አስተማሪ**
-
-### ⚙️ More / Settings
-- 🔔 Notifications on/off toggle
-- 🔤 Font size adjustment
-- 👤 Account details
-- 🚪 Log out
-- ⭐ Rate the app
-- 📤 Share the app
-- ✉️ Contact us
-- ℹ️ About us
-- 📄 MIT License
-
----
-
-## 📱 Screenshots
-
-> *Coming soon*
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- [Flutter SDK](https://flutter.dev/docs/get-started/install) `^3.12.1`
-- [Android Studio](https://developer.android.com/studio) or [VS Code](https://code.visualstudio.com/)
-- Android device or emulator (API 21+)
-
-### Installation
-
-```bash
-# Clone the repository
-git clone https://github.com/YOUR_USERNAME/yenefs_abat.git
-
-# Navigate to project directory
-cd yenefs_abat
-
-# Install dependencies
-flutter pub get
-
-# Run the app
-flutter run
+```sh
+flutter pub get --enforce-lockfile
+flutter test --no-pub
+npm ci --prefix functions --ignore-scripts
+firebase emulators:exec --project demo-yenefs-audit --only auth,firestore "node --test functions/test/access.test.js"
 ```
 
-### Build APK
+The backend tests create synthetic Auth accounts, use local Firestore rules and stub Gemini. Launching the Flutter app uses its configured Firebase project. Use an isolated development Firebase configuration for interactive development.
 
-```bash
-flutter build apk --release
-```
+## Repository
 
-The APK will be at:
-```
-build/app/outputs/flutter-apk/app-release.apk
-```
+- `lib/main.dart` contains the application, calendar calculations, local storage and HTTP clients.
+- `functions/index.js` implements two authenticated HTTP endpoints in us-central1. POST /family accepts create, join and members actions. POST /ask accepts a messages array and returns text and remaining daily requests.
+- `firestore.rules` controls profile access, membership changes and shared prayer requests.
+- `public/` contains the hosting site. Mobile assets are under `assets/`.
+- [Phase 1 production-readiness assessment](PHASE1.md) records release blockers, privacy decisions and calendar fixture sources.
 
----
-
-## 🛠️ Built With
-
-| Technology | Purpose |
-|---|---|
-| [Flutter](https://flutter.dev) | Cross-platform UI framework |
-| [Dart](https://dart.dev) | Programming language |
-| [flutter_local_notifications](https://pub.dev/packages/flutter_local_notifications) | Prayer time notifications with church bell sound |
-| [shared_preferences](https://pub.dev/packages/shared_preferences) | Local data persistence |
-
----
-
-## 📁 Project Structure
-
-```
-yenefs_abat/
-├── lib/
-│   └── main.dart          # Complete app source code
-├── assets/
-│   ├── images/
-│   │   └── logo.png       # App logo
-│   └── sounds/
-│       └── church_bell.mp3 # Notification sound
-├── fonts/
-│   └── NotoSansEthiopic-VariableFont_wdth,wght.ttf
-├── android/               # Android-specific files
-└── pubspec.yaml           # Dependencies and assets
-```
-
----
-
-## 👥 Contributors
-
-<table>
-  <tr>
-    <td align="center">
-      <b>Abenezer Mandefro</b><br/>
-      <sub>Developer & Designer</sub><br/>
-      <a href="https://github.com/AbenezerMandefro">@AbenezerMandefro</a>
-    </td>
-    <td align="center">
-      <b>Bereket Elias</b><br/>
-      <sub>Developer & Designer</sub><br/>
-      <a href="https://github.com/Bek18x2">@Bek18x2</a>
-    </td>
-  </tr>
-</table>
-
----
-
-## 🏫 About the School
-
-This project was built at **Finote Yared Abenet School**, located at **Jemo Medhanialem, Addis Ababa, Ethiopia** — a school dedicated to preserving and teaching Ethiopian Orthodox Tewahedo traditions, liturgical music (Degua), and spiritual education.
-
----
-
-## 📄 License
-
-```
-MIT License
-
-Copyright (c) 2026 Finote Yared Abenet School
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-```
-
----
-
-<div align="center">
-
-Made with ❤️ and ✝️ for the EOTC faithful
-
-**Yenefs Abat — የነፍስ አባት**
-
-</div>
+[MIT License](LICENSE)
