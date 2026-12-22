@@ -18,10 +18,13 @@ const {getAuth} = require("firebase-admin/auth");
 const db = getFirestore();
 const request = global.fetch;
 const providerCalls = [];
+let providerMode = "ok";
 global.fetch = (url, init) => {
   if (String(url).startsWith("https://generativelanguage.googleapis.com/")) {
     providerCalls.push(JSON.parse(init.body));
-    return Promise.resolve(Response.json({candidates:[{content:{parts:[{text:"Test answer"}]}}]}));
+    if (providerMode === "timeout") return Promise.reject(new Error("private diagnostic"));
+    if (providerMode === "busy") return Promise.resolve(new Response(null, {status:429}));
+    return Promise.resolve(Response.json({candidates:[{finishReason:providerMode === "ok" ? "STOP" : "SAFETY", content:{parts:[{text:"Test answer"}]}}]}));
   }
   return request(url, init);
 };
@@ -80,5 +83,44 @@ test("authenticated family access, private profiles, quotas and immutable prayer
   assert.equal(results.filter(r=>r.status===200).length,5);
   assert.equal(results.filter(r=>r.status===429).length,2);
   assert.equal(providerCalls.length,5);
+  assert.deepEqual(Object.keys(members.members[0]).sort(), ["currentStreak","lastCheckInDate","name","uid"]);
+  assert.equal((await call("ask",c.token,question)).status,403);
+  assert.equal((await call("ask",null,question)).status,401);
+  assert.equal((await call("family",a.token,{action:"members",familyId:[familyId]})).status,400);
+  for (const mode of ["timeout", "busy", "blocked"]) {
+    providerMode = mode;
+    const failed = await call("ask",b.token,question);
+    assert.equal(failed.status,503);
+    assert.deepEqual(await failed.json(), {error:"Assistant unavailable"});
+  }
+  assert.equal((await doc(prayerPath,b.token,{method:"DELETE"})).status,403);
+  assert.equal((await doc(prayerPath,a.token,{method:"DELETE"})).status,200);
+  const forwarded = providerCalls[0];
+  assert.deepEqual(forwarded.contents,[{role:"user",parts:[{text:"A question"}]}]);
+  // Leave through the same atomic write used by the Flutter client.
+  async function leave(member) {
+    const database = "projects/"+project+"/databases/(default)/documents/";
+    const result = await request("http://"+dbHost+"/v1/"+database.slice(0,-1)+":commit", {
+      method:"POST",
+      headers:{authorization:"Bearer "+member.token,"content-type":"application/json"},
+      body:JSON.stringify({writes:[
+        {transform:{document:database+familyPath,fieldTransforms:[
+          {fieldPath:"memberUids",removeAllFromArray:{values:[{stringValue:member.uid}]}}
+        ]}},
+        {update:{name:database+"users/"+member.uid,fields:{familyId:{nullValue:null}}},
+          updateMask:{fieldPaths:["familyId"]}}
+      ]})
+    });
+    assert.equal(result.status,200);
+  }
+  await db.doc(prayerPath).set({authorUid:a.uid,text:"Synthetic request",prayedByUids:[]});
+  await leave(b);
+  assert.equal((await doc(prayerPath,b.token)).status,403);
+  await leave(a);
+  assert.equal((await call("family",b.token,{action:"join",code:inviteCode})).status,404);
+  // The successful join and the closed-family attempt have used two reservations.
+  for (let i = 0; i < 10; i++) {
+    assert.equal((await call("family",b.token,{action:"join",code:"AAAAAA"})).status,404);
+  }
+  assert.equal((await call("family",b.token,{action:"join",code:"AAAAAA"})).status,429);
 });
-

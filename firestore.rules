@@ -45,6 +45,7 @@ service cloud.firestore {
           && request.resource.data.authorName == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
           && bounded(request.resource.data.text, 1000)
           && request.resource.data.createdAt == request.time && request.resource.data.prayedByUids == [];
+        allow delete: if member(id) && resource.data.authorUid == request.auth.uid;
         allow update: if member(id)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['prayedByUids'])
           && !(request.auth.uid in resource.data.prayedByUids)
