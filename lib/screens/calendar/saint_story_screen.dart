@@ -45,7 +45,7 @@ class SaintStoryScreen extends StatelessWidget {
                     border: Border.all(color: c.gold, width: 2),
                     boxShadow: [BoxShadow(color: c.gold.withAlpha(60), blurRadius: 16, spreadRadius: 2)],
                   ),
-                  child: Center(child: Text(isAnnual ? '⭐' : '☩', style: TextStyle(fontSize: 36, color: c.gold))),
+                  child: Center(child: Text(isAnnual ? '⭐' : '☩', style: TextStyle(fontSize: 36, color: c.goldText))),
                 ),
                 const SizedBox(height: 16),
                 Text(feastName, style: TextStyle(fontSize: 20, color: c.text, fontWeight: FontWeight.w800), textAlign: TextAlign.center),
@@ -56,7 +56,7 @@ class SaintStoryScreen extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                     decoration: BoxDecoration(color: c.gold.withAlpha(30), borderRadius: BorderRadius.circular(12)),
-                    child: Text('ዓመታዊ በዓል — Annual Feast', style: TextStyle(fontSize: 11, color: c.gold, fontWeight: FontWeight.w700)),
+                    child: Text('ዓመታዊ በዓል — Annual Feast', style: TextStyle(fontSize: 11, color: c.goldText, fontWeight: FontWeight.w700)),
                   ),
                 ],
               ])),

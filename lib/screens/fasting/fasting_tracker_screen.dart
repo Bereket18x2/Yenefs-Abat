@@ -156,7 +156,7 @@ class _FastingTrackerScreenState extends State<FastingTrackerScreen> {
                         ])
                       : Text(fasting ? "I'm Fasting Today" : 'No fast today',
                           style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800,
-                            color: fasting ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.muted)),
+                            color: fasting ? (AppColors(widget.isDark).onGold) : c.muted)),
                     ),
                   ),
                 ),
@@ -170,7 +170,7 @@ class _FastingTrackerScreenState extends State<FastingTrackerScreen> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     Expanded(child: Text('${period.nameEnglish} (${period.nameAmharic})', style: TextStyle(fontSize: 14, color: c.text, fontWeight: FontWeight.w700))),
-                    Text('Day ${period.dayNumber(now)}/${period.totalDays}', style: TextStyle(fontSize: 12, color: c.gold, fontWeight: FontWeight.w700)),
+                    Text('Day ${period.dayNumber(now)}/${period.totalDays}', style: TextStyle(fontSize: 12, color: c.goldText, fontWeight: FontWeight.w700)),
                   ]),
                   const SizedBox(height: 10),
                   ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(
@@ -242,7 +242,7 @@ class _FastingTrackerScreenState extends State<FastingTrackerScreen> {
   Widget _reasonRow(String labelEn, String labelAm, String textEn, String textAm, AppColors c) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text('$labelEn / $labelAm', style: TextStyle(fontSize: 10.5, color: c.gold, letterSpacing: 1, fontWeight: FontWeight.w700)),
+      Text('$labelEn / $labelAm', style: TextStyle(fontSize: 10.5, color: c.goldText, letterSpacing: 1, fontWeight: FontWeight.w700)),
       const SizedBox(height: 4),
       Text(textEn, style: TextStyle(fontSize: 12.5, color: c.text, height: 1.6)),
       const SizedBox(height: 3),
@@ -280,7 +280,7 @@ class _FastingTrackerScreenState extends State<FastingTrackerScreen> {
         ])),
         if (active)
           Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)),
-            child: Text('NOW', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white)))
+            child: Text('NOW', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: AppColors(widget.isDark).onGold)))
         else if (past)
           Icon(Icons.check_circle_outline, color: c.muted, size: 16)
         else

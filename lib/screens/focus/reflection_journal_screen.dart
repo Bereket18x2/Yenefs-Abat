@@ -75,7 +75,7 @@ class _ReflectionJournalScreenState extends State<ReflectionJournalScreen> {
                               Text('${e.date.year}-${e.date.month.toString().padLeft(2, '0')}-${e.date.day.toString().padLeft(2, '0')}',
                                   style: TextStyle(color: c.text, fontWeight: FontWeight.w700, fontSize: 13)),
                               const Spacer(),
-                              Text('${e.minutesCompleted}/${e.sessionMinutes} min', style: TextStyle(color: c.gold, fontSize: 12, fontWeight: FontWeight.w600)),
+                              Text('${e.minutesCompleted}/${e.sessionMinutes} min', style: TextStyle(color: c.goldText, fontSize: 12, fontWeight: FontWeight.w600)),
                             ]),
                             const Divider(height: 20),
                             ...e.answers.map((a) => Padding(

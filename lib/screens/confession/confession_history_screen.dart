@@ -44,34 +44,12 @@ class _ConfessionHistoryScreenState extends State<ConfessionHistoryScreen> {
       backgroundColor: c.bg,
       body: SafeArea(
         child: Column(children: [
-          // Header
-          Container(
-            color: c.hero,
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-            child: Row(children: [
-              GestureDetector(
-                onTap: () => Navigator.pop(context),
-                child: Icon(Icons.arrow_back_ios, color: c.gold, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Container(width: 4, height: 20, color: c.terracotta, margin: const EdgeInsets.only(right: 10)),
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('SAVED CONFESSIONS', style: TextStyle(fontSize: 16, color: c.text, letterSpacing: 2, fontWeight: FontWeight.w800)),
-                Text('የተቀመጡ ኑዛዜዎች', style: TextStyle(fontSize: 12, color: c.muted, fontStyle: FontStyle.italic)),
-              ]),
-            ]),
-          ),
-          Divider(color: c.border, height: 0.5),
+          AppScreenHeader(title: 'Saved Confessions', subtitle: 'የተቀመጡ ኑዛዜዎች · private, on this phone only', isDark: widget.isDark, showBack: true),
           // List
           Expanded(
             child: _history.isEmpty
-                ? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    const Text('📿', style: TextStyle(fontSize: 48)),
-                    const SizedBox(height: 16),
-                    Text('No saved confessions yet', style: TextStyle(fontSize: 15, color: c.muted, fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 8),
-                    Text('Tap Save on the confession guide to save here', style: TextStyle(fontSize: 12, color: c.muted, fontStyle: FontStyle.italic)),
-                  ]))
+                ? EmptyState(icon: Icons.history_edu_outlined, isDark: widget.isDark,
+                    title: 'No saved confessions yet', subtitle: 'Tap Save on the Confession tab to keep a private copy here.\nየተቀመጠ ኑዛዜ የለም።')
                 : ListView.builder(
                     padding: const EdgeInsets.all(14),
                     itemCount: _history.length,
@@ -93,7 +71,7 @@ class _ConfessionHistoryScreenState extends State<ConfessionHistoryScreen> {
                             child: Row(children: [
                               Icon(Icons.calendar_today_outlined, color: c.gold, size: 14),
                               const SizedBox(width: 8),
-                              Expanded(child: Text(date, style: TextStyle(fontSize: 13, color: c.gold, fontWeight: FontWeight.w700))),
+                              Expanded(child: Text(date, style: TextStyle(fontSize: 13, color: c.goldText, fontWeight: FontWeight.w700))),
                               Text('${sinsList.length} sin${sinsList.length == 1 ? '' : 's'}',
                                   style: TextStyle(fontSize: 11, color: c.muted)),
                               const SizedBox(width: 10),

@@ -130,7 +130,7 @@ class _ReflectionGateScreenState extends State<ReflectionGateScreen> {
     padding: const EdgeInsets.all(24),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const SizedBox(height: 20),
-      Text('QUESTION $_step OF 3', style: TextStyle(color: c.gold, fontSize: 11, letterSpacing: 2, fontWeight: FontWeight.w700)),
+      Text('QUESTION $_step OF 3', style: TextStyle(color: c.goldText, fontSize: 11, letterSpacing: 2, fontWeight: FontWeight.w700)),
       const SizedBox(height: 16),
       Text(q.questionEn, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700, height: 1.4)),
       const SizedBox(height: 4),
@@ -181,7 +181,7 @@ class _ReflectionGateScreenState extends State<ReflectionGateScreen> {
   Widget _selfScreeningStep(AppColors c, SelfScreeningPrompt prompt) => Padding(
     padding: const EdgeInsets.all(24),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-      Text('FOR YOU — ${_step - 3} OF 2', style: TextStyle(color: c.gold, fontSize: 11, letterSpacing: 2, fontWeight: FontWeight.w700)),
+      Text('FOR YOU — ${_step - 3} OF 2', style: TextStyle(color: c.goldText, fontSize: 11, letterSpacing: 2, fontWeight: FontWeight.w700)),
       const SizedBox(height: 16),
       Text(prompt.textEn, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700, height: 1.4)),
       const SizedBox(height: 4),

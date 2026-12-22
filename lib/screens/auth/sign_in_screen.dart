@@ -65,7 +65,7 @@ class _SignInScreenState extends State<SignInScreen> {
 
   void _showError(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg), backgroundColor: Colors.red.shade800,
+      content: Text(msg, style: const TextStyle(color: Colors.white)), backgroundColor: AppColors(widget.isDark).red,
       duration: const Duration(seconds: 3),
     ));
   }
@@ -277,31 +277,58 @@ class _SignInScreenState extends State<SignInScreen> {
     final c = AppColors(widget.isDark);
     return Scaffold(
       backgroundColor: c.bg,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const SizedBox(height: 16),
-            // Logo
-            Center(child: Column(children: [
-              Container(width: 100, height: 100, decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: c.gold.withAlpha(60), blurRadius: 20, spreadRadius: 2)]),
-                child: ClipOval(child: Image.asset('assets/images/logo.png', fit: BoxFit.cover))),
-              const SizedBox(height: 14),
-              Text('YENEFS_ABAT', style: TextStyle(fontSize: 22, color: c.text, letterSpacing: 0, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 4),
-              Text('የነፍስ አባት', style: TextStyle(fontSize: 14, color: c.muted, fontStyle: FontStyle.italic)),
-              const SizedBox(height: 8),
-              Container(width: 50, height: 2, color: c.gold),
+      body: ParchmentBackground(isDark: widget.isDark, child: SafeArea(
+        child: Center(child: ConstrainedBox(
+          // Comfortable form width on tablets / landscape.
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+            child: AutofillGroup(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Center(child: Column(children: [
+                Container(
+                  width: 96, height: 96,
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: c.gold, width: 1.6),
+                    boxShadow: [BoxShadow(color: c.gold.withAlpha(70), blurRadius: 22, spreadRadius: 2)],
+                  ),
+                  child: ClipOval(child: Image.asset('assets/images/logo.png', fit: BoxFit.cover, semanticLabel: 'Yenefs Abat logo')),
+                ),
+                const SizedBox(height: 14),
+                Text('የነፍስ አባት', style: TextStyle(fontSize: 26, color: c.text, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 2),
+                Text('YENEFS ABAT', style: TextStyle(fontSize: 12, color: c.goldText, letterSpacing: 5, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 10),
+                ManuscriptRule(isDark: widget.isDark, width: 110),
+              ])),
+              const SizedBox(height: 22),
+              SectionCard(
+                isDark: widget.isDark,
+                framed: true,
+                padding: const EdgeInsets.fromLTRB(20, 22, 20, 10),
+                child: AnimatedSize(
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    child: KeyedSubtree(
+                      key: ValueKey(_step),
+                      child: switch (_step) {
+                        1 => _buildRegister(c),
+                        2 => _buildVerify(c),
+                        3 => _buildForgot(c),
+                        _ => _buildLogin(c),
+                      },
+                    ),
+                  ),
+                ),
+              ),
             ])),
-            const SizedBox(height: 28),
-
-            if (_step == 0) _buildLogin(c),
-            if (_step == 1) _buildRegister(c),
-            if (_step == 2) _buildVerify(c),
-            if (_step == 3) _buildForgot(c),
-          ]),
-        ),
-      ),
+          ),
+        )),
+      )),
     );
   }
 
@@ -323,7 +350,7 @@ class _SignInScreenState extends State<SignInScreen> {
         return AlertDialog(
           backgroundColor: cc.card,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text('Check Your Email 📬', style: TextStyle(color: cc.gold, fontWeight: FontWeight.w800)),
+          title: Text('Check Your Email 📬', style: TextStyle(color: cc.goldText, fontWeight: FontWeight.w800)),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             Text('If an account exists, a reset link will be sent to:', style: TextStyle(color: cc.muted, fontSize: 13), textAlign: TextAlign.center),
             const SizedBox(height: 6),
@@ -336,7 +363,7 @@ class _SignInScreenState extends State<SignInScreen> {
               onTap: () { Navigator.pop(ctx); setState(() => _step = 0); _loginContactCtrl.text = contact; },
               child: Container(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
                 decoration: BoxDecoration(color: cc.gold, borderRadius: BorderRadius.circular(10)),
-                child: Text('Back to Sign In', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))),
+                child: Text('Back to Sign In', style: TextStyle(color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w700))),
             ),
           ],
         );
@@ -355,9 +382,9 @@ class _SignInScreenState extends State<SignInScreen> {
     const SizedBox(height: 4),
     Center(child: Text('Sign in to your account', style: TextStyle(fontSize: 13, color: c.muted))),
     const SizedBox(height: 24),
-    _label('Phone or Email', 'ስልክ ወይም ኢሜል', c),
+    _label('Email', 'ኢሜል', c),
     const SizedBox(height: 8),
-    _inputField('Enter your phone or email', _loginContactCtrl, c),
+    _inputField('name@example.com', _loginContactCtrl, c, keyboard: TextInputType.emailAddress, autofill: const [AutofillHints.email]),
     const SizedBox(height: 16),
     _label('Password', 'የይለፍ ቃል', c),
     const SizedBox(height: 8),
@@ -367,12 +394,12 @@ class _SignInScreenState extends State<SignInScreen> {
     const SizedBox(height: 12),
     Center(child: GestureDetector(
       onTap: () { _forgotContactCtrl.text = _loginContactCtrl.text; setState(() => _step = 3); },
-      child: Text('Forgot password?', style: TextStyle(color: c.gold, fontSize: 13, fontWeight: FontWeight.w700)),
+      child: Text('Forgot password?', style: TextStyle(color: c.goldText, fontSize: 13, fontWeight: FontWeight.w700)),
     )),
     const SizedBox(height: 12),
     Row(mainAxisAlignment: MainAxisAlignment.center, children: [
       Text("Don't have an account? ", style: TextStyle(color: c.muted, fontSize: 13)),
-      GestureDetector(onTap: _goToRegister, child: Text('Register', style: TextStyle(color: c.gold, fontSize: 13, fontWeight: FontWeight.w700))),
+      GestureDetector(onTap: _goToRegister, child: Text('Register', style: TextStyle(color: c.goldText, fontSize: 13, fontWeight: FontWeight.w700))),
     ]),
     const SizedBox(height: 24),
   ]);
@@ -387,10 +414,10 @@ class _SignInScreenState extends State<SignInScreen> {
     Text('Fill in your details to register', style: TextStyle(fontSize: 13, color: c.muted)),
     const SizedBox(height: 20),
     _label('Full Name *', 'ሙሉ ስም', c), const SizedBox(height: 8),
-    _inputField('Enter your full name', _nameCtrl, c),
+    _inputField('Enter your full name', _nameCtrl, c, autofill: const [AutofillHints.name], capitalize: true),
     const SizedBox(height: 14),
-    _label('Phone or Email *', 'ስልክ ወይም ኢሜል', c), const SizedBox(height: 8),
-    _inputField('Phone number or email address', _contactCtrl, c),
+    _label('Email *', 'ኢሜል', c), const SizedBox(height: 8),
+    _inputField('name@example.com — used to verify & recover your account', _contactCtrl, c, keyboard: TextInputType.emailAddress, autofill: const [AutofillHints.email]),
     const SizedBox(height: 14),
     _label('Age', 'እድሜ', c), const SizedBox(height: 8),
     _inputField('Your age', _ageCtrl, c, isNumber: true),
@@ -403,7 +430,7 @@ class _SignInScreenState extends State<SignInScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(color: _gender == g ? c.gold : c.card, borderRadius: BorderRadius.circular(12), border: Border.all(color: _gender == g ? c.gold : c.border, width: 0.5)),
-          child: Center(child: Text(g, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _gender == g ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.text))),
+          child: Center(child: Text(g, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _gender == g ? (AppColors(widget.isDark).onGold) : c.text))),
         ),
       ),
     ))).toList()),
@@ -415,8 +442,8 @@ class _SignInScreenState extends State<SignInScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(color: _role == r['en'] ? c.gold : c.card, borderRadius: BorderRadius.circular(20), border: Border.all(color: _role == r['en'] ? c.gold : c.border, width: 0.5)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(r['am']!, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _role == r['en'] ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.text)),
-          Text(r['en']!, style: TextStyle(fontSize: 10, color: _role == r['en'] ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white).withAlpha(180) : c.muted)),
+          Text(r['am']!, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _role == r['en'] ? (AppColors(widget.isDark).onGold) : c.text)),
+          Text(r['en']!, style: TextStyle(fontSize: 10, color: _role == r['en'] ? (AppColors(widget.isDark).onGold).withAlpha(180) : c.muted)),
         ]),
       ),
     )).toList()),
@@ -431,7 +458,7 @@ class _SignInScreenState extends State<SignInScreen> {
     const SizedBox(height: 16),
     Row(mainAxisAlignment: MainAxisAlignment.center, children: [
       Text('Already have an account? ', style: TextStyle(color: c.muted, fontSize: 13)),
-      GestureDetector(onTap: () => setState(() => _step = 0), child: Text('Sign In', style: TextStyle(color: c.gold, fontSize: 13, fontWeight: FontWeight.w700))),
+      GestureDetector(onTap: () => setState(() => _step = 0), child: Text('Sign In', style: TextStyle(color: c.goldText, fontSize: 13, fontWeight: FontWeight.w700))),
     ]),
     const SizedBox(height: 24),
   ]);
@@ -445,7 +472,7 @@ class _SignInScreenState extends State<SignInScreen> {
       const SizedBox(height: 6),
       Text('We sent a verification link to', style: TextStyle(fontSize: 13, color: c.muted)),
       const SizedBox(height: 4),
-      Text(_contactCtrl.text.trim(), style: TextStyle(fontSize: 14, color: c.gold, fontWeight: FontWeight.w700)),
+      Text(_contactCtrl.text.trim(), style: TextStyle(fontSize: 14, color: c.goldText, fontWeight: FontWeight.w700)),
     ])),
     const SizedBox(height: 24),
     Container(
@@ -467,7 +494,7 @@ class _SignInScreenState extends State<SignInScreen> {
     const SizedBox(height: 14),
     Center(child: GestureDetector(
       onTap: _resendCode,
-      child: Text('Didn\'t get it? Resend email', style: TextStyle(color: c.gold, fontSize: 13, fontWeight: FontWeight.w700)),
+      child: Text('Didn\'t get it? Resend email', style: TextStyle(color: c.goldText, fontSize: 13, fontWeight: FontWeight.w700)),
     )),
     const SizedBox(height: 10),
     Center(child: GestureDetector(
@@ -479,7 +506,7 @@ class _SignInScreenState extends State<SignInScreen> {
 
   Widget _stepRow(String n, String text, AppColors c) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
     Container(width: 22, height: 22, decoration: BoxDecoration(color: c.gold, shape: BoxShape.circle),
-      child: Center(child: Text(n, style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontSize: 12, fontWeight: FontWeight.w800)))),
+      child: Center(child: Text(n, style: TextStyle(color: AppColors(widget.isDark).onGold, fontSize: 12, fontWeight: FontWeight.w800)))),
     const SizedBox(width: 10),
     Expanded(child: Text(text, style: TextStyle(fontSize: 13, color: c.text, height: 1.4))),
   ]);
@@ -491,13 +518,13 @@ class _SignInScreenState extends State<SignInScreen> {
       Text('Forgot Password', style: TextStyle(fontSize: 20, color: c.text, fontWeight: FontWeight.w800)),
     ]),
     const SizedBox(height: 4),
-    Text('የይለፍ ቃል ረሱ? — Enter your registered phone or email and we will send you a recovery code.', style: TextStyle(fontSize: 13, color: c.muted, height: 1.5)),
+    Text('የይለፍ ቃል ረሱ? — Enter the email you registered with and we will send you a link to set a new password.', style: TextStyle(fontSize: 13, color: c.muted, height: 1.5)),
     const SizedBox(height: 20),
-    _label('Phone or Email', 'ስልክ ወይም ኢሜል', c),
+    _label('Email', 'ኢሜል', c),
     const SizedBox(height: 8),
-    _inputField('Enter your registered phone or email', _forgotContactCtrl, c),
+    _inputField('name@example.com', _forgotContactCtrl, c, keyboard: TextInputType.emailAddress, autofill: const [AutofillHints.email]),
     const SizedBox(height: 28),
-    _goldBtn('SEND RECOVERY CODE', () => _submitForgotContact(), c, loading: _loading),
+    _goldBtn('SEND RESET LINK', () => _submitForgotContact(), c, loading: _loading),
     const SizedBox(height: 24),
   ]);
 
@@ -507,46 +534,40 @@ class _SignInScreenState extends State<SignInScreen> {
     Text(am, style: TextStyle(fontSize: 12, color: c.muted, fontStyle: FontStyle.italic)),
   ]);
 
-  Widget _inputField(String hint, TextEditingController ctrl, AppColors c, {bool isNumber = false}) => TextField(
-    controller: ctrl, keyboardType: isNumber ? TextInputType.number : TextInputType.text,
-    style: TextStyle(color: c.text, fontSize: 14),
-    decoration: InputDecoration(
-      hintText: hint, hintStyle: TextStyle(color: c.muted, fontSize: 13),
-      filled: true, fillColor: c.card,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.border, width: 0.5)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.border, width: 0.5)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.gold, width: 1.5)),
-    ),
+  Widget _inputField(String hint, TextEditingController ctrl, AppColors c, {
+    bool isNumber = false,
+    TextInputType? keyboard,
+    Iterable<String>? autofill,
+    bool capitalize = false,
+  }) => TextField(
+    controller: ctrl,
+    keyboardType: keyboard ?? (isNumber ? TextInputType.number : TextInputType.text),
+    autofillHints: autofill,
+    textCapitalization: capitalize ? TextCapitalization.words : TextCapitalization.none,
+    autocorrect: keyboard != TextInputType.emailAddress,
+    textInputAction: TextInputAction.next,
+    style: TextStyle(color: c.text, fontSize: 15),
+    decoration: InputDecoration(hintText: hint, fillColor: c.bg),
   );
 
   Widget _passwordField(String hint, TextEditingController ctrl, bool visible, Function(bool) onToggle, AppColors c) => TextField(
     controller: ctrl, obscureText: !visible,
-    style: TextStyle(color: c.text, fontSize: 14),
+    autofillHints: const [AutofillHints.password],
+    enableSuggestions: false,
+    autocorrect: false,
+    style: TextStyle(color: c.text, fontSize: 15),
     decoration: InputDecoration(
-      hintText: hint, hintStyle: TextStyle(color: c.muted, fontSize: 13),
-      filled: true, fillColor: c.card,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.border, width: 0.5)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.border, width: 0.5)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.gold, width: 1.5)),
-      suffixIcon: GestureDetector(
-        onTap: () => onToggle(!visible),
-        child: Icon(visibilityIcon(visible), color: c.muted, size: 20),
+      hintText: hint,
+      fillColor: c.bg,
+      suffixIcon: IconButton(
+        tooltip: visible ? 'Hide password' : 'Show password',
+        onPressed: () => onToggle(!visible),
+        icon: Icon(visibilityIcon(visible), color: c.muted, size: 20),
       ),
     ),
   );
 
-  Widget _goldBtn(String label, VoidCallback onTap, AppColors c, {bool loading = false}) => GestureDetector(
-    onTap: loading ? null : onTap,
-    child: Container(
-      width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 16),
-      decoration: BoxDecoration(color: c.gold.withAlpha(loading ? 160 : 255), borderRadius: BorderRadius.circular(14), boxShadow: [BoxShadow(color: c.gold.withAlpha(80), blurRadius: 16, offset: const Offset(0, 4))]),
-      child: Center(
-        child: loading
-          ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white))
-          : Text(label, style: TextStyle(fontSize: 14, letterSpacing: 2, fontWeight: FontWeight.w800, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white)),
-      ),
-    ),
-  );
+  // Kept as a thin wrapper so the auth flows above stay unchanged.
+  Widget _goldBtn(String label, VoidCallback onTap, AppColors c, {bool loading = false}) =>
+      PrimaryButton(label: label, onPressed: onTap, isDark: widget.isDark, loading: loading);
 }

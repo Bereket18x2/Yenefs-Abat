@@ -79,7 +79,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                         const SizedBox(height: 4),
                         if (unlocked)
                           Text(a.titleAm, textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 10.5, color: c.gold, fontStyle: FontStyle.italic))
+                            style: TextStyle(fontSize: 10.5, color: c.goldText, fontStyle: FontStyle.italic))
                         else
                           Text(a.hint, textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 10, color: c.muted, fontStyle: FontStyle.italic)),

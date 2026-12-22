@@ -49,7 +49,7 @@ class SupportUsScreen extends StatelessWidget {
             const SizedBox(height: 22),
             Text('Support Yenefs Abat', style: TextStyle(fontSize: 22, color: c.text, fontWeight: FontWeight.w900), textAlign: TextAlign.center),
             const SizedBox(height: 4),
-            Text('የነፍስ አባትን ይደግፉ', style: TextStyle(fontSize: 14, color: c.gold, fontStyle: FontStyle.italic), textAlign: TextAlign.center),
+            Text('የነፍስ አባትን ይደግፉ', style: TextStyle(fontSize: 14, color: c.goldText, fontStyle: FontStyle.italic), textAlign: TextAlign.center),
             const SizedBox(height: 24),
             Container(
               padding: const EdgeInsets.all(18),
@@ -82,7 +82,7 @@ class SupportUsScreen extends StatelessWidget {
                   const Icon(Icons.favorite, color: Colors.white, size: 20),
                   const SizedBox(width: 10),
                   Text('SUPPORT ON GOFUNDME', style: TextStyle(fontSize: 14, letterSpacing: 1.5, fontWeight: FontWeight.w800,
-                    color: isDark ? const Color(0xFF1B120B) : Colors.white)),
+                    color: AppColors(isDark).onGold)),
                 ]),
               ),
             ),

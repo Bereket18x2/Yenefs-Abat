@@ -70,14 +70,14 @@ class ConfessionGuideScreen extends StatelessWidget {
       Container(width: 64, height: 64,
         decoration: BoxDecoration(color: c.card, shape: BoxShape.circle, border: Border.all(color: c.gold, width: 2),
           boxShadow: [BoxShadow(color: c.gold.withAlpha(70), blurRadius: 16, spreadRadius: 1)]),
-        child: Center(child: Text('☩', style: TextStyle(fontSize: 32, color: c.gold)))),
+        child: Center(child: Text('☩', style: TextStyle(fontSize: 32, color: c.goldText)))),
       const SizedBox(height: 14),
       Text('"Return to Me, and I will return to you."',
         style: TextStyle(fontSize: 15, color: c.text, fontWeight: FontWeight.w700, fontStyle: FontStyle.italic, height: 1.5),
         textAlign: TextAlign.center),
       const SizedBox(height: 6),
       Text('ተመለሱ ወደ እኔ እኔም እመለሳለሁ ወደ እናንተ',
-        style: TextStyle(fontSize: 13, color: c.gold, height: 1.6), textAlign: TextAlign.center),
+        style: TextStyle(fontSize: 13, color: c.goldText, height: 1.6), textAlign: TextAlign.center),
       const SizedBox(height: 4),
       Text('Malachi 3:7 — ሚልክያስ ፫፥፯', style: TextStyle(fontSize: 11, color: c.muted)),
     ]),
@@ -92,7 +92,7 @@ class ConfessionGuideScreen extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(titleEn, style: TextStyle(fontSize: 16, color: c.text, fontWeight: FontWeight.w800)),
-            Text(titleAm, style: TextStyle(fontSize: 12, color: c.gold, fontWeight: FontWeight.w600)),
+            Text(titleAm, style: TextStyle(fontSize: 12, color: c.goldText, fontWeight: FontWeight.w600)),
           ])),
         ]),
         const SizedBox(height: 12),
@@ -116,7 +116,7 @@ class ConfessionGuideScreen extends StatelessWidget {
       const SizedBox(height: 8),
       Text(am, style: TextStyle(fontSize: 12.5, color: c.text, height: 1.8)),
       const SizedBox(height: 6),
-      Text('— $ref', style: TextStyle(fontSize: 12, color: c.gold, fontWeight: FontWeight.w700)),
+      Text('— $ref', style: TextStyle(fontSize: 12, color: c.goldText, fontWeight: FontWeight.w700)),
     ]),
   );
 
@@ -131,7 +131,7 @@ class ConfessionGuideScreen extends StatelessWidget {
         Text('How to Prepare for Confession', style: TextStyle(fontSize: 15, color: c.text, fontWeight: FontWeight.w800)),
       ]),
       const SizedBox(height: 4),
-      Text('ለንስሐ እንዴት እንዘጋጃለን', style: TextStyle(fontSize: 12, color: c.gold, fontWeight: FontWeight.w600)),
+      Text('ለንስሐ እንዴት እንዘጋጃለን', style: TextStyle(fontSize: 12, color: c.goldText, fontWeight: FontWeight.w600)),
       const SizedBox(height: 16),
       _step(c, '1', 'Pray for a contrite heart', 'የተሰበረ ልብ ይኖረኝ ዘንድ ጸልይ', 'Ask the Holy Spirit to reveal your sins and grant you true sorrow for them.'),
       _step(c, '2', 'Examine your conscience', 'ኅሊናህን መርምር', 'Use the checklist in this app to reflect honestly on your thoughts, words, and deeds since your last confession.'),
@@ -145,11 +145,11 @@ class ConfessionGuideScreen extends StatelessWidget {
     padding: EdgeInsets.only(bottom: last ? 0 : 16),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Container(width: 26, height: 26, decoration: BoxDecoration(gradient: LinearGradient(colors: [const Color(0xFFE3C878), c.gold]), shape: BoxShape.circle),
-        child: Center(child: Text(n, style: TextStyle(color: isDark ? const Color(0xFF1B120B) : Colors.white, fontSize: 13, fontWeight: FontWeight.w900)))),
+        child: Center(child: Text(n, style: TextStyle(color: AppColors(isDark).onGold, fontSize: 13, fontWeight: FontWeight.w900)))),
       const SizedBox(width: 12),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(en, style: TextStyle(fontSize: 13.5, color: c.text, fontWeight: FontWeight.w700)),
-        Text(am, style: TextStyle(fontSize: 12, color: c.gold)),
+        Text(am, style: TextStyle(fontSize: 12, color: c.goldText)),
         const SizedBox(height: 3),
         Text(desc, style: TextStyle(fontSize: 12, color: c.muted, height: 1.6)),
       ])),
@@ -177,7 +177,7 @@ class ConfessionGuideScreen extends StatelessWidget {
       Text('Have mercy upon me, O God, according to Your great mercy; and according to the multitude of Your compassions, blot out my transgression. Wash me thoroughly from my iniquity, and cleanse me from my sin. Create in me a clean heart, O God, and renew a right spirit within me.',
         style: TextStyle(fontSize: 12.5, color: c.muted, height: 1.8, fontStyle: FontStyle.italic)),
       const SizedBox(height: 8),
-      Text('— Psalm 51 (መዝሙረ ዳዊት ፶)', style: TextStyle(fontSize: 12, color: c.gold, fontWeight: FontWeight.w700)),
+      Text('— Psalm 51 (መዝሙረ ዳዊት ፶)', style: TextStyle(fontSize: 12, color: c.goldText, fontWeight: FontWeight.w700)),
     ]),
   );
 }

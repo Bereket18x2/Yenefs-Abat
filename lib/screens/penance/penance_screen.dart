@@ -108,7 +108,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(f, style: TextStyle(
-                      color: frequency == f ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.muted,
+                      color: frequency == f ? (AppColors(widget.isDark).onGold) : c.muted,
                       fontSize: 12, fontWeight: FontWeight.w600,
                     )),
                   ),
@@ -133,7 +133,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
                             confirmButtonStyle: ButtonStyle(foregroundColor: WidgetStateProperty.all(c.gold)),
                             cancelButtonStyle: ButtonStyle(foregroundColor: WidgetStateProperty.all(c.muted)),
                           ),
-                          colorScheme: ColorScheme.dark(primary: c.gold, onPrimary: widget.isDark ? const Color(0xFF1B120B) : Colors.white, surface: c.card, onSurface: c.text),
+                          colorScheme: ColorScheme.dark(primary: c.gold, onPrimary: AppColors(widget.isDark).onGold, surface: c.card, onSurface: c.text),
                         ),
                         child: child!,
                       ),
@@ -177,7 +177,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)),
-                child: Text('Add', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700)),
+                child: Text('Add', style: TextStyle(color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w700)),
               ),
             ),
           ],
@@ -207,7 +207,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
       builder: (ctx) => AlertDialog(
         backgroundColor: c.card,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text('🎉 Penance Complete!', style: TextStyle(color: c.gold, fontWeight: FontWeight.w700, fontSize: 18), textAlign: TextAlign.center),
+        title: Text('🎉 Penance Complete!', style: TextStyle(color: c.goldText, fontWeight: FontWeight.w700, fontSize: 18), textAlign: TextAlign.center),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(item.icon, style: const TextStyle(fontSize: 48), textAlign: TextAlign.center),
           const SizedBox(height: 12),
@@ -228,7 +228,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
             child: Container(
               width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 12),
               decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(10)),
-              child: Text('Understood ✝', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700, fontSize: 14), textAlign: TextAlign.center),
+              child: Text('Understood ✝', style: TextStyle(color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w700, fontSize: 14), textAlign: TextAlign.center),
             ),
           ),
         ],
@@ -236,7 +236,16 @@ class _PenanceScreenState extends State<PenanceScreen> {
     );
   }
 
-  void _deleteItem(int index) {
+  Future<void> _deleteItem(int index) async {
+    final item = _items[index];
+    final ok = await showConfirmDialog(context,
+      isDark: widget.isDark,
+      title: 'Remove this penance?',
+      message: '${item.amharic} · ${item.completedCount}/${item.totalCount} done.\nIts progress and reminder will be removed.',
+      confirmLabel: 'Remove',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
     cancelPenanceReminder(_items[index].id);
     setState(() => _items.removeAt(index));
     _saveData();
@@ -276,7 +285,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
                           confirmButtonStyle: ButtonStyle(foregroundColor: WidgetStateProperty.all(c.gold)),
                           cancelButtonStyle: ButtonStyle(foregroundColor: WidgetStateProperty.all(c.muted)),
                         ),
-                        colorScheme: ColorScheme.dark(primary: c.gold, onPrimary: widget.isDark ? const Color(0xFF1B120B) : Colors.white, surface: c.card, onSurface: c.text),
+                        colorScheme: ColorScheme.dark(primary: c.gold, onPrimary: AppColors(widget.isDark).onGold, surface: c.card, onSurface: c.text),
                       ),
                       child: child!,
                     ),
@@ -316,7 +325,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)),
-                child: Text('Save', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700)),
+                child: Text('Save', style: TextStyle(color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w700)),
               ),
             ),
           ],
@@ -336,10 +345,11 @@ class _PenanceScreenState extends State<PenanceScreen> {
             color: c.hero, padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Container(width: 4, height: 20, color: c.terracotta, margin: const EdgeInsets.only(right: 10)),
+                const DiamondKnot(size: 9),
+                const SizedBox(width: 12),
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('PENANCE TRACKER', style: TextStyle(fontSize: 16, color: c.text, letterSpacing: 2, fontWeight: FontWeight.w800)),
-                  Text('የተሠጦት ቅኖና', style: TextStyle(fontSize: 13, color: c.muted, fontStyle: FontStyle.italic)),
+                  Semantics(header: true, child: Text('Penance', style: TextStyle(fontSize: 18, color: c.text, fontWeight: FontWeight.w800))),
+                  Text('የተሠጦት ቅኖና', style: TextStyle(fontSize: 12.5, color: c.muted)),
                 ]),
                 const Spacer(),
                 GestureDetector(
@@ -350,7 +360,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       Icon(Icons.add, color: c.gold, size: 16),
                       const SizedBox(width: 4),
-                      Text('Add', style: TextStyle(fontSize: 12, color: c.gold, fontWeight: FontWeight.w700)),
+                      Text('Add', style: TextStyle(fontSize: 12, color: c.goldText, fontWeight: FontWeight.w700)),
                     ]),
                   ),
                 ),
@@ -421,7 +431,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
                                           const SizedBox(width: 4),
                                           Text(
                                             '${item.reminderHour!.toString().padLeft(2, '0')}:${item.reminderMinute!.toString().padLeft(2, '0')}',
-                                            style: TextStyle(fontSize: 11, color: c.gold, fontWeight: FontWeight.w600),
+                                            style: TextStyle(fontSize: 11, color: c.goldText, fontWeight: FontWeight.w600),
                                           ),
                                         ],
                                       ]),
@@ -431,7 +441,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
                               ])),
                               GestureDetector(
                                 onTap: () => _deleteItem(i),
-                                child: Icon(Icons.delete_outline, color: c.muted, size: 20),
+                                child: Semantics(button: true, label: 'Remove penance', child: Padding(padding: const EdgeInsets.all(6), child: Icon(Icons.delete_outline, color: c.muted, size: 20))),
                               ),
                             ]),
                             const SizedBox(height: 14),
@@ -447,7 +457,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
                               )),
                               const SizedBox(width: 12),
                               Text('${item.completedCount}/${item.totalCount}',
-                                  style: TextStyle(fontSize: 13, color: c.gold, fontWeight: FontWeight.w700)),
+                                  style: TextStyle(fontSize: 13, color: c.goldText, fontWeight: FontWeight.w700)),
                             ]),
                             const SizedBox(height: 14),
                             if (!item.finished)
@@ -457,7 +467,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
                                   width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 11),
                                   decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(10)),
                                   child: Center(child: Text('+ Mark One Done',
-                                      style: TextStyle(fontSize: 13, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))),
+                                      style: TextStyle(fontSize: 13, color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w700))),
                                 ),
                               )
                             else

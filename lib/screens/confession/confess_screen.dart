@@ -178,9 +178,24 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
             color: c.hero, padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Container(width: 4, height: 20, color: c.terracotta, margin: const EdgeInsets.only(right: 10)),
-                Expanded(child: Text('CONFESSION GUIDE', style: TextStyle(fontSize: 16, color: c.text, letterSpacing: 2, fontWeight: FontWeight.w800))),
+                const DiamondKnot(size: 9),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Semantics(header: true, child: Text('Confession', style: TextStyle(fontSize: 18, color: c.text, fontWeight: FontWeight.w800))),
+                  Text('ኑዛዜ ዝግጅት · Prepare your heart', style: TextStyle(fontSize: 12.5, color: c.muted)),
+                ])),
               ]),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(color: c.teal.withAlpha(widget.isDark ? 40 : 22), borderRadius: BorderRadius.circular(12), border: Border.all(color: c.teal.withAlpha(110), width: 0.7)),
+                child: Row(children: [
+                  Icon(Icons.lock_outline_rounded, size: 16, color: c.teal),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('Private — your list and notes are saved only on this phone, never uploaded.\nበዚህ ስልክ ላይ ብቻ ይቀመጣል።',
+                      style: TextStyle(fontSize: 11.5, height: 1.4, color: c.text))),
+                ]),
+              ),
               const SizedBox(height: 12),
               GestureDetector(
                 onTap: () => Navigator.push(context, MaterialPageRoute(
@@ -193,7 +208,7 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
                     Icon(Icons.menu_book_rounded, color: c.gold, size: 20),
                     const SizedBox(width: 10),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Why We Confess', style: TextStyle(fontSize: 15, color: c.gold, fontWeight: FontWeight.w900)),
+                      Text('Why We Confess', style: TextStyle(fontSize: 15, color: c.goldText, fontWeight: FontWeight.w900)),
                       Text('ስለ ንስሐ — Learn the meaning & verses', style: TextStyle(fontSize: 11, color: c.muted)),
                     ])),
                     Icon(Icons.chevron_right, color: c.gold, size: 20),
@@ -211,7 +226,7 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
                     child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
                       Icon(Icons.history, color: c.gold, size: 14),
                       const SizedBox(width: 4),
-                      Text('History', style: TextStyle(fontSize: 12, color: c.gold, fontWeight: FontWeight.w700)),
+                      Text('History', style: TextStyle(fontSize: 12, color: c.goldText, fontWeight: FontWeight.w700)),
                     ]),
                   ),
                 )),
@@ -244,7 +259,7 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                   decoration: BoxDecoration(color: c.goldBg, borderRadius: BorderRadius.circular(20), border: Border.all(color: c.gold, width: 0.5)),
-                  child: Text('$checkedCount of ${sins.length} checked', style: TextStyle(fontSize: 12, color: c.gold, fontWeight: FontWeight.w600)),
+                  child: Text('$checkedCount of ${sins.length} checked', style: TextStyle(fontSize: 12, color: c.goldText, fontWeight: FontWeight.w600)),
                 ),
                 const SizedBox(width: 8),
                 if (_saved && _savedAt != null)
@@ -261,7 +276,7 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
                     child: Center(child: Row(mainAxisSize: MainAxisSize.min, children: [
                       Icon(Icons.save_outlined, color: c.gold, size: 16),
                       const SizedBox(width: 6),
-                      Text('Save', style: TextStyle(fontSize: 13, color: c.gold, fontWeight: FontWeight.w700)),
+                      Text('Save', style: TextStyle(fontSize: 13, color: c.goldText, fontWeight: FontWeight.w700)),
                     ])),
                   ),
                 )),
@@ -270,7 +285,7 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
                   onTap: () => showDialog(context: context, builder: (ctx) => AlertDialog(
                     backgroundColor: c.card,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                    title: Text('I Have Confessed', style: TextStyle(color: c.gold, fontWeight: FontWeight.w700)),
+                    title: Text('I Have Confessed', style: TextStyle(color: c.goldText, fontWeight: FontWeight.w700)),
                     content: Text('This will record your confession and clear all saved sins. Are you sure?', style: TextStyle(color: c.muted, fontSize: 13)),
                     actions: [
                       TextButton(onPressed: () => Navigator.pop(ctx), child: Text('Cancel', style: TextStyle(color: c.muted))),
@@ -279,7 +294,7 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                           decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)),
-                          child: Text('Yes, Confessed', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700)),
+                          child: Text('Yes, Confessed', style: TextStyle(color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w700)),
                         ),
                       ),
                     ],
@@ -288,9 +303,9 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(10)),
                     child: Center(child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.church_outlined, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, size: 16),
+                      Icon(Icons.church_outlined, color: AppColors(widget.isDark).onGold, size: 16),
                       const SizedBox(width: 6),
-                      Text('Confessed ✝', style: TextStyle(fontSize: 13, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700)),
+                      Text('Confessed ✝', style: TextStyle(fontSize: 13, color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w700)),
                     ])),
                   ),
                 )),
@@ -328,7 +343,7 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
                             value: isChecked,
                             onChanged: (v) => _saveCheck(i, v ?? false),
                             activeColor: c.gold,
-                            checkColor: widget.isDark ? const Color(0xFF1B120B) : Colors.white,
+                            checkColor: AppColors(widget.isDark).onGold,
                             side: BorderSide(color: c.muted, width: 1.5),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
                           ),

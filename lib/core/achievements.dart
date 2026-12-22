@@ -50,7 +50,7 @@ void _showAchievementToast(BuildContext context, Achievement a, bool isDark) {
       Text(a.emoji, style: const TextStyle(fontSize: 22)),
       const SizedBox(width: 10),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Achievement Unlocked!', style: TextStyle(color: c.gold, fontWeight: FontWeight.w800, fontSize: 12)),
+        Text('Achievement Unlocked!', style: TextStyle(color: c.goldText, fontWeight: FontWeight.w800, fontSize: 12)),
         Text(a.titleEn, style: TextStyle(color: c.text, fontWeight: FontWeight.w700, fontSize: 13)),
       ])),
     ]),

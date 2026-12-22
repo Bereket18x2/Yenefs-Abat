@@ -32,18 +32,7 @@ class _FocusSetupScreenState extends State<FocusSetupScreen> {
     return Scaffold(
       backgroundColor: c.bg,
       body: SafeArea(child: Column(children: [
-        Container(
-          color: c.hero, padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-          child: Row(children: [
-            GestureDetector(onTap: () => Navigator.pop(context), child: Icon(Icons.arrow_back_ios, color: c.gold, size: 20)),
-            const SizedBox(width: 10),
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('FOCUS MODE', style: TextStyle(fontSize: 16, color: c.text, letterSpacing: 2, fontWeight: FontWeight.w800)),
-              Text('የማተኮሪያ ጊዜ', style: TextStyle(fontSize: 13, color: c.muted, fontStyle: FontStyle.italic)),
-            ]),
-          ]),
-        ),
-        ManuscriptBand(isDark: widget.isDark),
+        AppScreenHeader(title: 'Focus Mode', subtitle: 'የማተኮሪያ ጊዜ · quiet time for prayer', isDark: widget.isDark, showBack: true),
         Expanded(child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(children: [
@@ -51,7 +40,7 @@ class _FocusSetupScreenState extends State<FocusSetupScreen> {
             const Text('🕯️', style: TextStyle(fontSize: 56)),
             const SizedBox(height: 18),
             Text('Set aside quiet time for prayer', style: TextStyle(fontSize: 18, color: c.text, fontWeight: FontWeight.w800), textAlign: TextAlign.center),
-            Text('ለጸሎት ጸጥ ያለ ጊዜ ይመድቡ', style: TextStyle(fontSize: 13, color: c.gold, fontStyle: FontStyle.italic), textAlign: TextAlign.center),
+            Text('ለጸሎት ጸጥ ያለ ጊዜ ይመድቡ', style: TextStyle(fontSize: 13, color: c.goldText, fontStyle: FontStyle.italic), textAlign: TextAlign.center),
             const SizedBox(height: 24),
             Container(
               padding: const EdgeInsets.all(14),
@@ -76,7 +65,7 @@ class _FocusSetupScreenState extends State<FocusSetupScreen> {
                     border: Border.all(color: c.gold, width: _minutes == m ? 0 : 0.5),
                   ),
                   child: Center(child: Text('$m\nmin', textAlign: TextAlign.center,
-                    style: TextStyle(color: _minutes == m ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.text, fontWeight: FontWeight.w700, fontSize: 13, height: 1.2))),
+                    style: TextStyle(color: _minutes == m ? (AppColors(widget.isDark).onGold) : c.text, fontWeight: FontWeight.w700, fontSize: 13, height: 1.2))),
                 ),
               ),
             ).toList()),
@@ -94,7 +83,7 @@ class _FocusSetupScreenState extends State<FocusSetupScreen> {
                   boxShadow: [BoxShadow(color: c.gold.withAlpha(110), blurRadius: 16, offset: const Offset(0, 6))],
                 ),
                 child: Center(child: Text('BEGIN FOCUS SESSION',
-                  style: TextStyle(fontSize: 14, letterSpacing: 1.5, fontWeight: FontWeight.w800, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white))),
+                  style: TextStyle(fontSize: 14, letterSpacing: 1.5, fontWeight: FontWeight.w800, color: AppColors(widget.isDark).onGold))),
               ),
             ),
           ]),

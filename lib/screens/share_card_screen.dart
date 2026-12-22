@@ -105,9 +105,9 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
                 child: Center(child: _sharing
                   ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
                   : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      Icon(Icons.ios_share_rounded, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, size: 20),
+                      Icon(Icons.ios_share_rounded, color: AppColors(widget.isDark).onGold, size: 20),
                       const SizedBox(width: 8),
-                      Text('Share', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+                      Text('Share', style: TextStyle(color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w800, fontSize: 15)),
                     ])),
               ),
             ),
@@ -126,7 +126,7 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
         border: Border.all(color: active ? c.gold : c.border, width: 0.5),
       ),
       child: Center(child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
-        color: active ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.muted))),
+        color: active ? (AppColors(widget.isDark).onGold) : c.muted))),
     ),
   );
 
@@ -143,7 +143,7 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
       const SizedBox(height: 24),
       Container(width: 40, height: 2, color: c.gold),
       const SizedBox(height: 10),
-      Text('YENEFS ABAT', style: TextStyle(fontSize: 11, color: c.gold, letterSpacing: 3, fontWeight: FontWeight.w800)),
+      Text('YENEFS ABAT', style: TextStyle(fontSize: 11, color: c.goldText, letterSpacing: 3, fontWeight: FontWeight.w800)),
       Text('የነፍስ አባት', style: TextStyle(fontSize: 10, color: c.muted, fontStyle: FontStyle.italic)),
     ]),
   );
@@ -151,7 +151,7 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
   Widget _streakCardDesign(AppColors c) => _cardShell(c, child: Column(children: [
     const Text('🔥', style: TextStyle(fontSize: 56)),
     const SizedBox(height: 12),
-    Text('$_streak', style: TextStyle(fontSize: 56, color: c.gold, fontWeight: FontWeight.w900, height: 1)),
+    Text('$_streak', style: TextStyle(fontSize: 56, color: c.goldText, fontWeight: FontWeight.w900, height: 1)),
     const SizedBox(height: 4),
     Text('DAY FASTING STREAK', style: TextStyle(fontSize: 13, color: c.text, letterSpacing: 2, fontWeight: FontWeight.w800)),
     const SizedBox(height: 6),
@@ -164,7 +164,7 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
     Text(feast?.name ?? 'No feast today', textAlign: TextAlign.center,
       style: TextStyle(fontSize: 19, color: c.text, fontWeight: FontWeight.w800, height: 1.3)),
     const SizedBox(height: 6),
-    Text('${today.monthNameAmharic} ${today.day}, ${today.year}', style: TextStyle(fontSize: 12, color: c.gold)),
+    Text('${today.monthNameAmharic} ${today.day}, ${today.year}', style: TextStyle(fontSize: 12, color: c.goldText)),
     if (synaxarium != null) ...[
       const SizedBox(height: 14),
       Text(synaxarium.snippet, textAlign: TextAlign.center, maxLines: 4, overflow: TextOverflow.ellipsis,

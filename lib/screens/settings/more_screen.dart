@@ -183,12 +183,12 @@ class _MoreScreenState extends State<MoreScreen> {
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(color: c.bg, borderRadius: BorderRadius.circular(10), border: Border.all(color: c.border)),
-          child: SelectableText('https://play.google.com/store/apps/details?id=com.yenefsabat.yenefs_abat', style: TextStyle(fontSize: 12, color: c.gold)),
+          child: SelectableText('https://play.google.com/store/apps/details?id=com.yenefsabat.yenefs_abat', style: TextStyle(fontSize: 12, color: c.goldText)),
         ),
         const SizedBox(height: 10),
         Text('You can also share via Xender, Bluetooth, WhatsApp, Telegram and other apps.', style: TextStyle(color: c.muted, fontSize: 12)),
       ]),
-      actions: [GestureDetector(onTap: () => Navigator.pop(ctx), child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)), child: Text('OK', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))))],
+      actions: [GestureDetector(onTap: () => Navigator.pop(ctx), child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)), child: Text('OK', style: TextStyle(color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w700))))],
     ));
   }
 
@@ -197,15 +197,15 @@ class _MoreScreenState extends State<MoreScreen> {
     showDialog(context: context, builder: (ctx) => AlertDialog(
       backgroundColor: c.card,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Text('About Yenefs_Abat', style: TextStyle(color: c.gold, fontWeight: FontWeight.w800, fontSize: 18)),
+      title: Text('About Yenefs_Abat', style: TextStyle(color: c.goldText, fontWeight: FontWeight.w800, fontSize: 18)),
       content: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Center(child: Container(width: 80, height: 80, decoration: const BoxDecoration(shape: BoxShape.circle), child: ClipOval(child: Image.asset('assets/images/logo.png', fit: BoxFit.cover)))),
         const SizedBox(height: 12),
-        Text('English', style: TextStyle(color: c.gold, fontWeight: FontWeight.w700, fontSize: 13)),
+        Text('English', style: TextStyle(color: c.goldText, fontWeight: FontWeight.w700, fontSize: 13)),
         const SizedBox(height: 6),
         Text('This app was created by students of Finote Yared Abenet School of Jemo Medhanialem, dedicated to Yeneta Yohannes — Teacher of the Abenet School and Scholar of Degua.', style: TextStyle(color: c.text, fontSize: 13, height: 1.6)),
         const SizedBox(height: 14),
-        Text('አማርኛ', style: TextStyle(color: c.gold, fontWeight: FontWeight.w700, fontSize: 13)),
+        Text('አማርኛ', style: TextStyle(color: c.goldText, fontWeight: FontWeight.w700, fontSize: 13)),
         const SizedBox(height: 6),
         Text('ይህ መተግበሪያ በጀሞ መድኃኔዓለም የፍኖተ ያሬድ አቤኔት ትምህርት ቤት ተማሪዎች የተሠራ ሲሆን፣ ለ"የኔታ ዮሐንስ" — የአቤኔት ትምህርት ቤቱ መምህርና የድጓ ምሁር — የተሰጠ ትሩፋት ነው።', style: TextStyle(color: c.text, fontSize: 13, height: 1.6)),
         const SizedBox(height: 14),
@@ -213,7 +213,7 @@ class _MoreScreenState extends State<MoreScreen> {
         const SizedBox(height: 10),
         Text('Version 1.1.0', style: TextStyle(color: c.muted, fontSize: 12)),
       ])),
-      actions: [GestureDetector(onTap: () => Navigator.pop(ctx), child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)), child: Text('Close', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))))],
+      actions: [GestureDetector(onTap: () => Navigator.pop(ctx), child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)), child: Text('Close', style: TextStyle(color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w700))))],
     ));
   }
 
@@ -227,7 +227,7 @@ class _MoreScreenState extends State<MoreScreen> {
         'Copyright (c) 2026 Finote Yared Abenet School\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files, to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software.\n\nTHE SOFTWARE IS PROVIDED AS IS, WITHOUT WARRANTY OF ANY KIND.',
         style: TextStyle(fontSize: 12, color: c.muted, height: 1.6),
       )),
-      actions: [GestureDetector(onTap: () => Navigator.pop(ctx), child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)), child: Text('Close', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))))],
+      actions: [GestureDetector(onTap: () => Navigator.pop(ctx), child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)), child: Text('Close', style: TextStyle(color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w700))))],
     ));
   }
 
@@ -323,7 +323,7 @@ class _MoreScreenState extends State<MoreScreen> {
                 backgroundColor: c.card,
                 title: Text('Rate Yenefs_Abat', style: TextStyle(color: c.text, fontWeight: FontWeight.w700)),
                 content: Text('Thank you! Please rate us on the Play Store.', style: TextStyle(color: c.muted, fontSize: 13)),
-                actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text('OK', style: TextStyle(color: c.gold)))],
+                actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text('OK', style: TextStyle(color: c.goldText)))],
               ));
             }),
             Divider(color: c.border, height: 0.5),
@@ -337,11 +337,11 @@ class _MoreScreenState extends State<MoreScreen> {
                   Text('Send us an email:', style: TextStyle(color: c.muted, fontSize: 13)),
                   const SizedBox(height: 8),
                   Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: c.bg, borderRadius: BorderRadius.circular(8), border: Border.all(color: c.border)),
-                    child: SelectableText('yenefsabat@gmail.com', style: TextStyle(color: c.gold, fontSize: 14, fontWeight: FontWeight.w600))),
+                    child: SelectableText('yenefsabat@gmail.com', style: TextStyle(color: c.goldText, fontSize: 14, fontWeight: FontWeight.w600))),
                   const SizedBox(height: 8),
                   Text('Tap and hold the email to copy it.', style: TextStyle(color: c.muted, fontSize: 12)),
                 ]),
-                actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text('OK', style: TextStyle(color: c.gold)))],
+                actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text('OK', style: TextStyle(color: c.goldText)))],
               ));
             }),
           ]),

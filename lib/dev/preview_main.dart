@@ -67,8 +67,8 @@ class _PreviewAppState extends State<_PreviewApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(useMaterial3: true, fontFamily: 'NotoSansEthiopic', brightness: Brightness.light),
-      darkTheme: ThemeData(useMaterial3: true, fontFamily: 'NotoSansEthiopic', brightness: Brightness.dark),
+      theme: AppTheme.build(dark: false),
+      darkTheme: AppTheme.build(dark: true),
       themeMode: _dark ? ThemeMode.dark : ThemeMode.light,
       home: _Gallery(dark: _dark, onToggle: () => setState(() => _dark = !_dark)),
     );
@@ -92,6 +92,7 @@ class _Gallery extends StatelessWidget {
       'AI assistant': (_) => AiAssistantScreen(isDark: dark),
       'Family': (_) => FamilyScreen(isDark: dark),
       'Fasting tracker': (_) => FastingTrackerScreen(isDark: dark),
+      'Focus mode': (_) => FocusSetupScreen(isDark: dark),
     };
     return Scaffold(
       appBar: AppBar(title: Text('Preview — ${dark ? 'dark' : 'light'}')),

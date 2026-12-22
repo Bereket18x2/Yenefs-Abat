@@ -60,21 +60,48 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   void dispose() { _pc.dispose(); super.dispose(); }
 
+  // Literal Icons.* per slide so release icon tree-shaking can trace them.
+  static IconData _slideIcon(int i) {
+    switch (i) {
+      case 1: return Icons.church_outlined;
+      case 2: return Icons.notifications_active_outlined;
+      case 3: return Icons.calendar_month_outlined;
+      default: return Icons.location_on_outlined;
+    }
+  }
+
+  Widget _medallion(AppColors c, int i) => Container(
+    width: 150, height: 150,
+    padding: const EdgeInsets.all(5),
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: const SweepGradient(colors: [Color(0xFFE9C77B), Color(0xFFA6772A), Color(0xFFF3DDA0), Color(0xFFA6772A), Color(0xFFE9C77B)]),
+      boxShadow: [BoxShadow(color: c.gold.withAlpha(90), blurRadius: 32, spreadRadius: 2)],
+    ),
+    child: Container(
+      decoration: BoxDecoration(shape: BoxShape.circle, color: c.card),
+      padding: EdgeInsets.all(i == 0 ? 3 : 0),
+      child: i == 0
+          ? ClipOval(child: Image.asset('assets/images/logo.png', fit: BoxFit.cover))
+          : Icon(_slideIcon(i), size: 60, color: c.burgundy),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final c = AppColors(widget.isDark);
     final isLast = _page == _slides.length - 1;
     return Scaffold(
       backgroundColor: c.bg,
-      body: SafeArea(child: Column(children: [
+      body: ParchmentBackground(isDark: widget.isDark, child: SafeArea(child: Column(children: [
         // Skip
         Align(
           alignment: Alignment.topRight,
           child: Padding(
             padding: const EdgeInsets.all(12),
-            child: GestureDetector(
-              onTap: widget.onFinish,
-              child: Text('Skip', style: TextStyle(color: c.muted, fontSize: 14, fontWeight: FontWeight.w600)),
+            child: TextButton(
+              onPressed: widget.onFinish,
+              child: Text('Skip · ዝለል', style: TextStyle(color: c.muted, fontSize: 14, fontWeight: FontWeight.w600)),
             ),
           ),
         ),
@@ -88,19 +115,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 32),
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Container(
-                    width: 130, height: 130,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-                        colors: [c.goldBg, c.card]),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: c.gold, width: 2),
-                      boxShadow: [BoxShadow(color: c.gold.withAlpha(80), blurRadius: 30, spreadRadius: 4)],
-                    ),
-                    child: Center(child: Text(s['emoji']!, style: const TextStyle(fontSize: 64))),
-                  ),
-                  const SizedBox(height: 40),
-                  Text(s['titleAm']!, style: TextStyle(fontSize: 18, color: c.gold, fontWeight: FontWeight.w700), textAlign: TextAlign.center),
+                  _medallion(c, i),
+                  const SizedBox(height: 32),
+                  ManuscriptRule(isDark: widget.isDark, width: 90),
+                  const SizedBox(height: 20),
+                  Text(s['titleAm']!, style: TextStyle(fontSize: 18, color: c.goldText, fontWeight: FontWeight.w700), textAlign: TextAlign.center),
                   const SizedBox(height: 6),
                   Text(s['title']!, style: TextStyle(fontSize: 24, color: c.text, fontWeight: FontWeight.w900, height: 1.2), textAlign: TextAlign.center),
                   const SizedBox(height: 18),
@@ -127,30 +146,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         const SizedBox(height: 28),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: GestureDetector(
-            onTap: () {
+          child: PrimaryButton(
+            isDark: widget.isDark,
+            label: isLast ? 'GET STARTED · እንጀምር' : 'NEXT · ቀጣይ',
+            onPressed: () {
               if (isLast) {
                 widget.onFinish();
               } else {
                 _pc.nextPage(duration: const Duration(milliseconds: 350), curve: Curves.easeInOut);
               }
             },
-            child: Container(
-              width: double.infinity, height: 54,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(colors: [Color(0xFFE3C878), Color(0xFFC9A84C), Color(0xFFA98937)]),
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [BoxShadow(color: c.gold.withAlpha(110), blurRadius: 16, offset: const Offset(0, 6))],
-              ),
-              child: Center(child: Text(
-                isLast ? 'GET STARTED' : 'NEXT',
-                style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: 1),
-              )),
-            ),
           ),
         ),
         const SizedBox(height: 24),
-      ])),
+      ]))),
     );
   }
 }

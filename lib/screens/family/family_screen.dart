@@ -150,7 +150,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
       const Text('👨‍👩‍👧‍👦', style: TextStyle(fontSize: 56)),
       const SizedBox(height: 16),
       Text('Pray together as a family', style: TextStyle(fontSize: 18, color: c.text, fontWeight: FontWeight.w800), textAlign: TextAlign.center),
-      Text('በቤተሰብ ሆነው ይጸልዩ', style: TextStyle(fontSize: 13, color: c.gold, fontStyle: FontStyle.italic), textAlign: TextAlign.center),
+      Text('በቤተሰብ ሆነው ይጸልዩ', style: TextStyle(fontSize: 13, color: c.goldText, fontStyle: FontStyle.italic), textAlign: TextAlign.center),
       const SizedBox(height: 28),
       Container(
         padding: const EdgeInsets.all(16),
@@ -174,8 +174,8 @@ class _FamilyScreenState extends State<FamilyScreen> {
               width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 12),
               decoration: BoxDecoration(color: c.gold.withAlpha(_busy ? 160 : 255), borderRadius: BorderRadius.circular(10)),
               child: Center(child: _busy
-                  ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white))
-                  : Text('Create Family', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))),
+                  ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors(widget.isDark).onGold))
+                  : Text('Create Family', style: TextStyle(color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w700))),
             ),
           ),
         ]),
@@ -204,7 +204,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
             child: Container(
               width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 12),
               decoration: BoxDecoration(color: c.goldBg, borderRadius: BorderRadius.circular(10), border: Border.all(color: c.gold, width: 0.5)),
-              child: Center(child: Text('Join Family', style: TextStyle(color: c.gold, fontWeight: FontWeight.w700))),
+              child: Center(child: Text('Join Family', style: TextStyle(color: c.goldText, fontWeight: FontWeight.w700))),
             ),
           ),
         ]),
@@ -311,7 +311,7 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
               child: Container(
                 width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 12),
                 decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(10)),
-                child: Center(child: Text('Share with Family', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))),
+                child: Center(child: Text('Share with Family', style: TextStyle(color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w700))),
               ),
             ),
             const SizedBox(height: 10),
@@ -340,14 +340,14 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
             decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFFE3C878), Color(0xFFC9A84C), Color(0xFFA98937)]), borderRadius: BorderRadius.circular(16)),
             child: Row(children: [
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_group!.name, style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
+                Text(_group!.name, style: TextStyle(color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w800, fontSize: 16)),
                 const SizedBox(height: 4),
                 Text('Invite code: ${_group!.inviteCode}',
-                    style: TextStyle(color: (widget.isDark ? const Color(0xFF1B120B) : Colors.white).withAlpha(220), fontSize: 13, letterSpacing: 1.5, fontWeight: FontWeight.w600)),
+                    style: TextStyle(color: (AppColors(widget.isDark).onGold).withAlpha(220), fontSize: 13, letterSpacing: 1.5, fontWeight: FontWeight.w600)),
               ])),
               GestureDetector(
                 onTap: () => Share.share('Join our family on Yenefs Abat! Use invite code: ${_group!.inviteCode}'),
-                child: Icon(Icons.share, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white),
+                child: Icon(Icons.share, color: AppColors(widget.isDark).onGold),
               ),
             ]),
           ),
@@ -375,7 +375,7 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.border, width: 0.5)),
                   child: Row(children: [
-                    CircleAvatar(radius: 18, backgroundColor: c.goldBg, child: Text(m.name.isNotEmpty ? m.name[0].toUpperCase() : '?', style: TextStyle(color: c.gold, fontWeight: FontWeight.w700))),
+                    CircleAvatar(radius: 18, backgroundColor: c.goldBg, child: Text(m.name.isNotEmpty ? m.name[0].toUpperCase() : '?', style: TextStyle(color: c.goldText, fontWeight: FontWeight.w700))),
                     const SizedBox(width: 12),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(m.name, style: TextStyle(color: c.text, fontWeight: FontWeight.w700, fontSize: 14)),
@@ -401,7 +401,7 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(Icons.add, color: c.gold, size: 14),
                   const SizedBox(width: 4),
-                  Text('New', style: TextStyle(color: c.gold, fontSize: 11, fontWeight: FontWeight.w700)),
+                  Text('New', style: TextStyle(color: c.goldText, fontSize: 11, fontWeight: FontWeight.w700)),
                 ]),
               ),
             ),
@@ -455,7 +455,7 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
                               borderRadius: BorderRadius.circular(20),
                               border: Border.all(color: prayed ? c.green : c.gold, width: 0.5),
                             ),
-                            child: Text('🙏 ${prayed ? "Prayed" : "I prayed for this"} (${r.prayedCount})', style: TextStyle(color: prayed ? c.green : c.gold, fontSize: 11, fontWeight: FontWeight.w700)),
+                            child: Text('🙏 ${prayed ? "Prayed" : "I prayed for this"} (${r.prayedCount})', style: TextStyle(color: prayed ? c.green : c.goldText, fontSize: 11, fontWeight: FontWeight.w700)),
                           ),
                         ),
                       ]),

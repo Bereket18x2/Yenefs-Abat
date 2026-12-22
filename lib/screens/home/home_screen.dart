@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
@@ -29,6 +30,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   int _streak = 0;
   int _longestStreak = 0;
   bool _checkedInToday = false;
+  List<PenanceItem> _penance = [];
 
   @override
   void initState() {
@@ -61,7 +63,26 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       }
     }
 
+    final penance = <PenanceItem>[];
+    final penanceRaw = prefs.getString('penance_items');
+    if (penanceRaw != null) {
+      try {
+        penance.addAll((jsonDecode(penanceRaw) as List).map((e) => PenanceItem.fromJson(Map<String, dynamic>.from(e as Map))));
+      } catch (_) { /* Malformed local data: show the empty state rather than crash Home. */ }
+    }
+    // One-time: penance reminders scheduled by older versions carried the
+    // penance name in a public notification. Re-schedule them with the
+    // private, generic wording.
+    if (prefs.getBool('penance_reminders_private_v1') != true) {
+      for (final item in penance.where((i) => i.reminderEnabled && !i.finished)) {
+        await schedulePenanceReminder(item);
+      }
+      await prefs.setBool('penance_reminders_private_v1', true);
+    }
+
+    if (!mounted) return;
     setState(() {
+      _penance = penance;
       _morningTime = prefs.getString('prayer_morning') ?? '';
       _noonTime = prefs.getString('prayer_noon') ?? '';
       _eveningTime = prefs.getString('prayer_evening') ?? '';
@@ -74,7 +95,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       _longestStreak = longest;
       _checkedInToday = checkedToday;
     });
-    if (_daysSinceConfession >= 30) await showConfessionNotification();
+    if (_daysSinceConfession >= 30) await maybeShowConfessionReminder();
   }
 
   String _dateKey(DateTime d) => '${d.year}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
@@ -145,7 +166,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             GestureDetector(
               onTap: () => Navigator.pop(ctx, 'change'),
               child: Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8), decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(8)),
-                child: Text('Change', style: TextStyle(color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))),
+                child: Text('Change', style: TextStyle(color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w700))),
             ),
           ],
         ),
@@ -173,7 +194,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             confirmButtonStyle: ButtonStyle(foregroundColor: WidgetStateProperty.all(c.gold)),
             cancelButtonStyle: ButtonStyle(foregroundColor: WidgetStateProperty.all(c.muted)),
           ),
-          colorScheme: ColorScheme.dark(primary: c.gold, onPrimary: widget.isDark ? const Color(0xFF1B120B) : Colors.white, surface: c.card, onSurface: c.text),
+          colorScheme: ColorScheme.dark(primary: c.gold, onPrimary: AppColors(widget.isDark).onGold, surface: c.card, onSurface: c.text),
         ),
         child: child!,
       ),
@@ -209,7 +230,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   @override
   void dispose() { _ac.dispose(); super.dispose(); }
 
-  String _mn(int m) => ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1];
 
   String _firstName() {
     final parts = widget.profile.name.trim().split(' ');
@@ -219,32 +239,131 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   @override
   Widget build(BuildContext context) {
     final c = AppColors(widget.isDark);
+    final now = DateTime.now();
     return FadeTransition(
       opacity: _fa,
       child: Scaffold(
         backgroundColor: c.bg,
         body: ParchmentBackground(isDark: widget.isDark, child: SafeArea(
-          child: SingleChildScrollView(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _hero(c), ManuscriptBand(isDark: widget.isDark), _feastBanner(c), _dateStrip(c),
-              _streakCard(c),
-              _label('VERSE OF THE DAY', c), _verseCard(c),
-              _label('TODAY\'S SAINT', c), _saintCard(c),
-              _label('PRAYER REMINDERS', c), _prayerSection(c),
-              _label('CONFESSION', c), _confCard(c),
-              _label('FASTING', c), _fastingCard(c),
-              const SizedBox(height: 24),
-            ]),
+          bottom: false,
+          child: RefreshIndicator(
+            color: c.gold,
+            backgroundColor: c.card,
+            onRefresh: _loadData,
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 96), // clear the floating angel
+              children: [
+                _topBar(c),
+                _feastBanner(c),
+                _pad(TodayCard(isDark: widget.isDark, now: now), top: 12),
+                _label('PRAYER TIMES · የጸሎት ሰዓት', c),
+                _pad(_prayerSection(c)),
+                _label('PENANCE · ቀኖና', c),
+                _pad(PenanceProgressCard(isDark: widget.isDark, items: _penance, onOpen: () => _go(MainTabs.penance))),
+                _label('SPIRITUAL TOOLS · መንፈሳዊ መሣሪያዎች', c),
+                _pad(QuickActionsGrid(isDark: widget.isDark, actions: _quickActions(), iconFor: _quickIcon)),
+                _streakCard(c),
+                _label('VERSE OF THE DAY · የዕለቱ ቃል', c),
+                _verseCard(c),
+                _label("TODAY'S SAINT · ስንክሳር", c),
+                _saintCard(c),
+                _label('CONFESSION · ንስሐ', c),
+                _confCard(c),
+              ],
+            ),
           ),
         )),
       ),
     );
   }
 
+  Widget _pad(Widget child, {double top = 0}) => Padding(padding: EdgeInsets.fromLTRB(14, top, 14, 0), child: child);
+
+  void _go(int tab) {
+    if (widget.onNavigate != null) widget.onNavigate!(tab);
+  }
+
+  void _push(Widget screen) => Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+
+  List<QuickAction> _quickActions() => [
+    QuickAction(label: 'Confess', amharic: 'ንስሐ', onTap: () => _go(MainTabs.confess)),
+    QuickAction(label: 'Calendar', amharic: 'ቀን መቁጠሪያ', onTap: () => _go(MainTabs.calendar)),
+    QuickAction(label: 'Fasting', amharic: 'ጾም', onTap: () => _push(FastingTrackerScreen(isDark: widget.isDark))),
+    QuickAction(label: 'Focus', amharic: 'ጸሎት ጊዜ', onTap: () => _push(FocusSetupScreen(isDark: widget.isDark))),
+    QuickAction(label: 'Senay AI', amharic: 'ሠናይ', onTap: () => _push(AiAssistantScreen(isDark: widget.isDark))),
+    QuickAction(label: 'Church', amharic: 'ቤተ ክርስቲያን', onTap: () => _go(MainTabs.church)),
+    QuickAction(label: 'Family', amharic: 'ቤተሰብ', onTap: () => _push(FamilyScreen(isDark: widget.isDark))),
+    QuickAction(label: 'Journal', amharic: 'ማስታወሻ', onTap: () => _push(ReflectionJournalScreen(isDark: widget.isDark))),
+  ];
+
+  // Literal Icons.* per case so release icon tree-shaking can trace them.
+  static IconData _quickIcon(int i) {
+    switch (i) {
+      case 0: return Icons.church_outlined;
+      case 1: return Icons.calendar_month_outlined;
+      case 2: return Icons.spa_outlined;
+      case 3: return Icons.self_improvement_outlined;
+      case 4: return Icons.auto_awesome_outlined;
+      case 5: return Icons.location_on_outlined;
+      case 6: return Icons.groups_outlined;
+      default: return Icons.menu_book_outlined;
+    }
+  }
+
+  String _greeting() {
+    final h = DateTime.now().hour;
+    if (h < 12) return 'እንደምን አደሩ';
+    if (h < 18) return 'እንደምን ዋሉ';
+    return 'እንደምን አመሹ';
+  }
+
+  static IconData _themeToggleIcon(bool dark) {
+    switch (dark) {
+      case true: return Icons.light_mode_outlined;
+      default: return Icons.dark_mode_outlined;
+    }
+  }
+
+  Widget _topBar(AppColors c) {
+    final isFeastToday = nextMajorFeast().daysRemaining == 0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 6, 0),
+      child: Row(children: [
+        Container(
+          width: 48, height: 48,
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: c.gold, width: 1.4),
+            // A warmer glow on the five major feast days.
+            boxShadow: [BoxShadow(color: c.gold.withAlpha(isFeastToday ? 140 : 60), blurRadius: isFeastToday ? 18 : 10)],
+          ),
+          child: ClipOval(child: Image.asset('assets/images/logo.png', fit: BoxFit.cover, semanticLabel: 'Yenefs Abat logo')),
+        ),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${_greeting()}፣ ${_firstName()}', maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 18, color: c.text, fontWeight: FontWeight.w800)),
+          Text('Peace be upon you${widget.profile.role.isNotEmpty ? ' · ${widget.profile.role}' : ''}',
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: c.muted)),
+        ])),
+        IconButton(
+          tooltip: widget.isDark ? 'Switch to light mode' : 'Switch to dark mode',
+          onPressed: widget.onToggleTheme,
+          icon: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 300),
+            transitionBuilder: (child, a) => RotationTransition(turns: Tween(begin: 0.75, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: child)),
+            child: Icon(_themeToggleIcon(widget.isDark), key: ValueKey(widget.isDark), color: c.goldText),
+          ),
+        ),
+      ]),
+    );
+  }
+
   Widget _feastBanner(AppColors c) {
     final feast = nextMajorFeast();
     if (feast.daysRemaining != 0) return const SizedBox.shrink();
-    final onGold = widget.isDark ? const Color(0xFF1B120B) : Colors.white;
+    final onGold = AppColors(widget.isDark).onGold;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.fromLTRB(14, 14, 14, 0),
@@ -261,111 +380,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           Text('Happy ${feast.nameEn}!', style: TextStyle(color: onGold, fontWeight: FontWeight.w800, fontSize: 14)),
           Text('መልካም ${feast.nameAm} በዓል!', style: TextStyle(color: onGold.withAlpha(210), fontSize: 12, fontStyle: FontStyle.italic)),
         ])),
-      ]),
-    );
-  }
-
-  Widget _hero(AppColors c) {
-    final isFeastToday = nextMajorFeast().daysRemaining == 0;
-    return Container(
-    width: double.infinity,
-    // Fades into the parchment wash underneath rather than ending in a
-    // hard-edged solid block.
-    decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c.hero, c.hero.withAlpha(0)])),
-    padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-    child: Column(children: [
-      Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-        GestureDetector(
-          onTap: widget.onToggleTheme,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 300),
-            width: 56, height: 30,
-            decoration: BoxDecoration(
-              color: widget.isDark ? const Color(0xFF2A1010) : const Color(0xFFF0EBE0),
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(color: c.gold, width: 1),
-            ),
-            child: Stack(children: [
-              AnimatedPositioned(
-                duration: const Duration(milliseconds: 300), curve: Curves.easeInOut,
-                left: widget.isDark ? 28 : 2, top: 2,
-                child: Container(
-                  width: 24, height: 24,
-                  decoration: BoxDecoration(color: c.gold, shape: BoxShape.circle),
-                  child: Center(child: Text(widget.isDark ? '🌙' : '☀️', style: const TextStyle(fontSize: 13))),
-                ),
-              ),
-            ]),
-          ),
-        ),
-      ]),
-      const SizedBox(height: 16),
-      Container(
-        width: 110, height: 110,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          // A slightly warmer, wider glow on feast days — a subtle accent
-          // shift rather than touching AppColors globally, so every other
-          // screen's contrast stays exactly as it was.
-          boxShadow: [BoxShadow(color: (isFeastToday ? const Color(0xFFFFD700) : c.gold).withAlpha(isFeastToday ? 100 : 60), blurRadius: isFeastToday ? 30 : 20, spreadRadius: isFeastToday ? 4 : 2)],
-        ),
-        child: ClipOval(
-          child: Image.asset('assets/images/logo.png', fit: BoxFit.cover),
-        ),
-      ),
-      const SizedBox(height: 14),
-      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Text('☩', style: TextStyle(fontSize: 16, color: c.terracotta)),
-        const SizedBox(width: 10),
-        Text('YENEFS_ABAT', style: TextStyle(fontSize: 22, color: c.text, letterSpacing: 0, fontWeight: FontWeight.w800)),
-        const SizedBox(width: 10),
-        Text('☩', style: TextStyle(fontSize: 16, color: c.teal)),
-      ]),
-      const SizedBox(height: 4),
-      Text('የነፍስ አባት', style: TextStyle(fontSize: 15, color: c.muted, fontStyle: FontStyle.italic)),
-      const SizedBox(height: 12),
-      ManuscriptRule(isDark: widget.isDark),
-      const SizedBox(height: 12),
-      Text('Peace be upon you, ${_firstName()}', style: TextStyle(fontSize: 13, color: c.muted)),
-      const SizedBox(height: 4),
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        decoration: BoxDecoration(color: c.goldBg, borderRadius: BorderRadius.circular(20), border: Border.all(color: c.gold.withAlpha(80), width: 0.5)),
-        child: Text(widget.profile.role, style: TextStyle(fontSize: 11, color: c.gold, fontWeight: FontWeight.w600)),
-      ),
-      const SizedBox(height: 6),
-      Text(_today.zemene, style: TextStyle(fontSize: 11, color: c.gold, letterSpacing: 1, fontStyle: FontStyle.italic)),
-    ]),
-  );
-  }
-
-  Widget _dateStrip(AppColors c) {
-    final now = DateTime.now();
-    return Container(
-      margin: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        color: c.card, borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border, width: 0.5),
-        boxShadow: [BoxShadow(color: Colors.black.withAlpha(10), blurRadius: 8, offset: const Offset(0, 2))],
-      ),
-      child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${_today.monthName} ${_today.day}, ${_today.year}',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: c.text)),
-          const SizedBox(height: 3),
-          Text('${_mn(now.month)} ${now.day}, ${now.year}',
-              style: TextStyle(fontSize: 12, color: c.muted, fontStyle: FontStyle.italic)),
-          const SizedBox(height: 3),
-          Text('Day ${_today.dayOfYear} of ${_today.totalDaysInYear}',
-              style: TextStyle(fontSize: 11, color: c.muted)),
-        ]),
-        if (isFastingDay(now))
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(color: c.teal.withAlpha(24), borderRadius: BorderRadius.circular(20), border: Border.all(color: c.teal, width: 0.8)),
-            child: Text('✦ Fasting Day', style: TextStyle(fontSize: 11, color: c.teal, fontWeight: FontWeight.w700)),
-          ),
       ]),
     );
   }
@@ -389,7 +403,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text('የዕለቱ ቃል', style: TextStyle(fontSize: 12, color: c.gold, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
+          Text('የዕለቱ ቃል', style: TextStyle(fontSize: 12, color: c.goldText, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
           const Spacer(),
           GestureDetector(
             onTap: () => Share.share('${verse.textAm}\n\n${verse.textEn}\n\n— ${verse.refAm} / ${verse.refEn}'),
@@ -401,7 +415,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         const SizedBox(height: 6),
         Text('"${verse.textEn}"', style: TextStyle(fontSize: 12.5, color: c.muted, height: 1.5, fontStyle: FontStyle.italic)),
         const SizedBox(height: 8),
-        Text('— ${verse.refAm} / ${verse.refEn}', style: TextStyle(fontSize: 11, color: c.gold, fontWeight: FontWeight.w600)),
+        Text('— ${verse.refAm} / ${verse.refEn}', style: TextStyle(fontSize: 11, color: c.goldText, fontWeight: FontWeight.w600)),
       ]),
     )),
     );
@@ -471,7 +485,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     const SizedBox(width: 4),
                     Text('Done', style: TextStyle(fontSize: 12, color: c.green, fontWeight: FontWeight.w700)),
                   ])
-                : Text('Check In', style: TextStyle(fontSize: 12, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w800)),
+                : Text('Check In', style: TextStyle(fontSize: 12, color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w800)),
           ),
         ),
       ]),
@@ -510,7 +524,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             Container(
               width: 46, height: 46,
               decoration: BoxDecoration(color: c.goldBg, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.gold, width: 0.5)),
-              child: Center(child: Text(isAnnual ? '⭐' : '☩', style: TextStyle(fontSize: 20, color: c.gold))),
+              child: Center(child: Text(isAnnual ? '⭐' : '☩', style: TextStyle(fontSize: 20, color: c.goldText))),
             ),
             const SizedBox(width: 14),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -528,7 +542,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(color: c.gold.withAlpha(30), borderRadius: BorderRadius.circular(8)),
-                  child: Text('ዓመታዊ በዓል', style: TextStyle(fontSize: 10, color: c.gold, fontWeight: FontWeight.w700)),
+                  child: Text('ዓመታዊ በዓል', style: TextStyle(fontSize: 10, color: c.goldText, fontWeight: FontWeight.w700)),
                 ),
               ],
             ])),
@@ -553,7 +567,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               overflow: TextOverflow.ellipsis,
             ),
             const SizedBox(height: 6),
-            Text('Tap to read more →', style: TextStyle(fontSize: 11, color: c.gold, fontWeight: FontWeight.w600)),
+            Text('Tap to read more →', style: TextStyle(fontSize: 11, color: c.goldText, fontWeight: FontWeight.w600)),
           ],
         ]),
       ),
@@ -561,75 +575,35 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   }
 
   Widget _prayerSection(AppColors c) {
+    // Same storage keys and notification ids (0-3) as before.
     final slots = [
-      {'label': 'Morning Prayer', 'amharic': 'የጥዋት ጸሎት', 'icon': '🌅', 'time': _morningTime, 'key': 'prayer_morning', 'id': 0},
-      {'label': 'Noon Prayer', 'amharic': 'የቀትር ጸሎት', 'icon': '☀️', 'time': _noonTime, 'key': 'prayer_noon', 'id': 1},
-      {'label': 'Evening Prayer', 'amharic': 'የሰዓት ጸሎት', 'icon': '🌇', 'time': _eveningTime, 'key': 'prayer_evening', 'id': 2},
-      {'label': 'Night Prayer', 'amharic': 'የሌሊት ጸሎት', 'icon': '🌙', 'time': _nightTime, 'key': 'prayer_night', 'id': 3},
+      ('Morning Prayer', 'የጥዋት ጸሎት', _morningTime, 'prayer_morning', 0),
+      ('Noon Prayer', 'የቀትር ጸሎት', _noonTime, 'prayer_noon', 1),
+      ('Evening Prayer', 'የሰዓት ጸሎት', _eveningTime, 'prayer_evening', 2),
+      ('Night Prayer', 'የሌሊት ጸሎት', _nightTime, 'prayer_night', 3),
     ];
-    return Container(
-      margin: const EdgeInsets.fromLTRB(14, 0, 14, 0),
-      decoration: BoxDecoration(
-        color: c.card, borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border, width: 0.5),
-        boxShadow: [BoxShadow(color: Colors.black.withAlpha(10), blurRadius: 8, offset: const Offset(0, 2))],
-      ),
-      child: Column(children: slots.asMap().entries.map((entry) {
-        final i = entry.key;
-        final slot = entry.value;
-        final label = slot['label'] as String;
-        final amharic = slot['amharic'] as String;
-        final icon = slot['icon'] as String;
-        final time = slot['time'] as String;
-        final key = slot['key'] as String;
-        final id = slot['id'] as int;
-        final isLast = i == slots.length - 1;
-        return Column(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            child: Row(children: [
-              Text(icon, style: const TextStyle(fontSize: 24)),
-              const SizedBox(width: 14),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(label, style: TextStyle(fontSize: 14, color: c.text, fontWeight: FontWeight.w600)),
-                Text(amharic, style: TextStyle(fontSize: 12, color: c.muted)),
-              ])),
-              GestureDetector(
-                onTap: () => _showTimeDialog(label, time, (newTime) async {
-                  setState(() {
-                    if (key == 'prayer_morning') {
-                      _morningTime = newTime;
-                    } else if (key == 'prayer_noon') {
-                      _noonTime = newTime;
-                    } else if (key == 'prayer_evening') {
-                      _eveningTime = newTime;
-                    } else {
-                      _nightTime = newTime;
-                    }
-                  });
-                  await _savePrayerTime(key, newTime, id, label);
-                }),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: time.isNotEmpty ? c.goldBg : c.strip,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: time.isNotEmpty ? c.gold : c.border, width: 0.5),
-                  ),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(alarmIcon(time.isNotEmpty),
-                        color: time.isNotEmpty ? c.gold : c.muted, size: 14),
-                    const SizedBox(width: 6),
-                    Text(time.isNotEmpty ? time : 'Set Time',
-                        style: TextStyle(fontSize: 12, color: time.isNotEmpty ? c.gold : c.muted, fontWeight: FontWeight.w600)),
-                  ]),
-                ),
-              ),
-            ]),
+    return PrayerTimesCard(
+      isDark: widget.isDark,
+      slots: [
+        for (final (label, amharic, time, key, id) in slots)
+          PrayerSlot(
+            label: label, amharic: amharic, time: time,
+            onTap: () => _showTimeDialog(label, time, (newTime) async {
+              setState(() {
+                if (key == 'prayer_morning') {
+                  _morningTime = newTime;
+                } else if (key == 'prayer_noon') {
+                  _noonTime = newTime;
+                } else if (key == 'prayer_evening') {
+                  _eveningTime = newTime;
+                } else {
+                  _nightTime = newTime;
+                }
+              });
+              await _savePrayerTime(key, newTime, id, label);
+            }),
           ),
-          if (!isLast) Divider(color: c.border, height: 0.5, indent: 16, endIndent: 16),
-        ]);
-      }).toList()),
+      ],
     );
   }
 
@@ -673,7 +647,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               const SizedBox(height: 5),
               Text(
                 isOverdue ? '⚠  30 days passed — time to confess!' : '${30 - _daysSinceConfession} days until 30-day reminder',
-                style: TextStyle(fontSize: 11, color: isOverdue ? c.red : c.gold, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 11, color: isOverdue ? c.red : c.goldText, fontWeight: FontWeight.w600),
               ),
             ],
           ])),
@@ -685,51 +659,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 12),
             decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(12)),
             child: Center(child: Text('✝  I just confessed today',
-                style: TextStyle(fontSize: 13, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, fontWeight: FontWeight.w700))),
+                style: TextStyle(fontSize: 13, color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w700))),
           ),
         ),
       ]),
     );
   }
-
-  Widget _fastingCard(AppColors c) {
-    final now = DateTime.now();
-    final period = currentFastingPeriod(now);
-    final fasting = isFastingDay(now);
-    return GestureDetector(
-      onTap: () => Navigator.push(context, MaterialPageRoute(
-        builder: (_) => FastingTrackerScreen(isDark: widget.isDark))),
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(14, 0, 14, 0),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: fasting ? c.goldBg : c.card, borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: fasting ? c.gold : c.border, width: fasting ? 1.5 : 0.5),
-          boxShadow: [BoxShadow(color: Colors.black.withAlpha(10), blurRadius: 8, offset: const Offset(0, 2))],
-        ),
-        child: Row(children: [
-          Container(
-            width: 44, height: 44,
-            decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.gold, width: 0.5)),
-            child: const Center(child: Text('🕊', style: TextStyle(fontSize: 20))),
-          ),
-          const SizedBox(width: 14),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(
-              period != null ? '${period.nameEnglish} — Day ${period.dayNumber(now)} of ${period.totalDays}'
-                  : (fasting ? 'Fasting Day' : 'Fasting Tracker'),
-              style: TextStyle(fontSize: 14, color: c.text, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              period != null ? period.nameAmharic : (fasting ? 'ጾም ቀን — Wednesday/Friday fast' : 'Track your fasting streak'),
-              style: TextStyle(fontSize: 12, color: c.muted, fontStyle: FontStyle.italic),
-            ),
-          ])),
-          Icon(Icons.chevron_right, color: c.muted, size: 20),
-        ]),
-      ),
-    );
-  }
-
 }

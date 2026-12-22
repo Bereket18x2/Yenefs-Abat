@@ -126,17 +126,25 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
           color: c.hero, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(children: [
             _navArrow(Icons.chevron_left, _prevMonth),
-            Expanded(child: Center(child: Text('$monthAmharic $_viewYear',
-                style: TextStyle(fontSize: 17, color: c.text, fontWeight: FontWeight.w700)))),
+            Expanded(child: Column(children: [
+              Text('$monthAmharic $_viewYear', style: TextStyle(fontSize: 17, color: c.text, fontWeight: FontWeight.w700)),
+              if (_viewMonth != _today.month || _viewYear != _today.year)
+                GestureDetector(
+                  onTap: () => setState(() { _viewMonth = _today.month; _viewYear = _today.year; _selectedDay = _today.day; }),
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text('↺ Back to today · ዛሬ', style: TextStyle(fontSize: 12, color: c.goldText, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+            ])),
             _navArrow(Icons.chevron_right, _nextMonth),
           ]),
         ),
         Container(
           color: c.hero, padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: ['ሰኞ','ማክ','ረቡ','ሐሙ','ዓር','ቅዳ','እሁ'].map((name) =>
-              SizedBox(width: 40, child: Center(child: Text(name, style: TextStyle(fontSize: 13, color: c.muted, fontWeight: FontWeight.w600))))
+              Expanded(child: Center(child: Text(name, style: TextStyle(fontSize: 13, color: c.muted, fontWeight: FontWeight.w600))))
             ).toList(),
           ),
         ),
@@ -162,7 +170,7 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
                   margin: const EdgeInsets.all(1),
                   decoration: BoxDecoration(
                     color: isAnnual && !today ? c.goldBg.withAlpha(100) : null,
-                    border: today ? Border.all(color: const Color(0xFF4A9EFF), width: 1.5)
+                    border: today ? Border.all(color: c.burgundy, width: 1.5)
                         : selected ? Border.all(color: c.gold, width: 1.5)
                         : isAnnual ? Border.all(color: c.gold.withAlpha(80), width: 0.5) : null,
                     borderRadius: BorderRadius.circular(8),
@@ -170,7 +178,7 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
                   child: Stack(alignment: Alignment.center, children: [
                     Text('$day', style: TextStyle(
                       fontSize: 14,
-                      color: today ? const Color(0xFF4A9EFF) : isAnnual ? c.gold : c.text,
+                      color: today ? c.burgundy : isAnnual ? c.goldText : c.text,
                       fontWeight: today || isAnnual ? FontWeight.w800 : FontWeight.w400,
                     )),
                     if (eotcDay != null) Positioned(bottom: 2, child: Container(
@@ -218,7 +226,7 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
                     Container(
                       width: 44, height: 44,
                       decoration: BoxDecoration(color: c.goldBg, borderRadius: BorderRadius.circular(12), border: Border.all(color: c.gold, width: 0.5)),
-                      child: Center(child: Text(isAnnual ? '⭐' : '☩', style: TextStyle(fontSize: 20, color: c.gold))),
+                      child: Center(child: Text(isAnnual ? '⭐' : '☩', style: TextStyle(fontSize: 20, color: c.goldText))),
                     ),
                     const SizedBox(width: 12),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -231,7 +239,7 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                           decoration: BoxDecoration(color: c.gold.withAlpha(30), borderRadius: BorderRadius.circular(8)),
-                          child: Text('ዓመታዊ በዓል', style: TextStyle(fontSize: 10, color: c.gold, fontWeight: FontWeight.w700)),
+                          child: Text('ዓመታዊ በዓል', style: TextStyle(fontSize: 10, color: c.goldText, fontWeight: FontWeight.w700)),
                         ),
                       ],
                     ])),
@@ -248,7 +256,7 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 6),
-                    Text('📖 Tap to read the Synaxarium →', style: TextStyle(fontSize: 11, color: c.gold, fontWeight: FontWeight.w600)),
+                    Text('📖 Tap to read the Synaxarium →', style: TextStyle(fontSize: 11, color: c.goldText, fontWeight: FontWeight.w600)),
                   ] else if (feast != null) ...[
                     const SizedBox(height: 8),
                     Text('📖 Tap to view details', style: TextStyle(fontSize: 11, color: c.muted, fontStyle: FontStyle.italic)),
@@ -282,7 +290,7 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
                   Container(
                     width: 36, height: 36,
                     decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(10), border: Border.all(color: c.gold, width: 0.5)),
-                    child: Center(child: Text(feast.day.toString(), style: TextStyle(fontSize: 14, color: c.gold, fontWeight: FontWeight.w800))),
+                    child: Center(child: Text(feast.day.toString(), style: TextStyle(fontSize: 14, color: c.goldText, fontWeight: FontWeight.w800))),
                   ),
                   const SizedBox(width: 12),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -300,9 +308,11 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
     );
   }
 
-  Widget _navArrow(IconData icon, VoidCallback onTap) => GestureDetector(
-    onTap: onTap,
-    child: SizedBox(width: 36, height: 36, child: Icon(icon, color: const Color(0xFF4A9EFF), size: 28)),
+  Widget _navArrow(IconData icon, VoidCallback onTap) => IconButton(
+    onPressed: onTap,
+    tooltip: icon == Icons.chevron_left ? 'Previous month' : 'Next month',
+    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+    icon: Icon(icon, color: c.burgundy, size: 28),
   );
 
   void _convert() {
@@ -339,7 +349,7 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
                 decoration: BoxDecoration(color: _convToEth ? c.gold : Colors.transparent, borderRadius: BorderRadius.circular(10)),
                 child: Center(child: Text('Gregorian → Ethiopian', style: TextStyle(
                   fontSize: 11, fontWeight: FontWeight.w600,
-                  color: _convToEth ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.muted,
+                  color: _convToEth ? (AppColors(widget.isDark).onGold) : c.muted,
                 ))),
               ),
             )),
@@ -351,7 +361,7 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
                 decoration: BoxDecoration(color: !_convToEth ? c.gold : Colors.transparent, borderRadius: BorderRadius.circular(10)),
                 child: Center(child: Text('Ethiopian → Gregorian', style: TextStyle(
                   fontSize: 11, fontWeight: FontWeight.w600,
-                  color: !_convToEth ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.muted,
+                  color: !_convToEth ? (AppColors(widget.isDark).onGold) : c.muted,
                 ))),
               ),
             )),
@@ -384,7 +394,7 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(color: c.goldBg, borderRadius: BorderRadius.circular(8), border: Border.all(color: c.gold.withAlpha(80))),
-                child: Text('${i+1}. ${EthiopianCalendar.months[i]}', style: TextStyle(fontSize: 10, color: c.gold)),
+                child: Text('${i+1}. ${EthiopianCalendar.months[i]}', style: TextStyle(fontSize: 10, color: c.goldText)),
               )
             )),
           ),
@@ -397,7 +407,7 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
             decoration: BoxDecoration(color: c.gold, borderRadius: BorderRadius.circular(14),
                 boxShadow: [BoxShadow(color: c.gold.withAlpha(80), blurRadius: 12, offset: const Offset(0, 4))]),
             child: Center(child: Text('CONVERT ✦', style: TextStyle(fontSize: 13,
-                color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, letterSpacing: 3, fontWeight: FontWeight.w800))),
+                color: AppColors(widget.isDark).onGold, letterSpacing: 3, fontWeight: FontWeight.w800))),
           ),
         ),
         if (_convResult.isNotEmpty) ...[

@@ -69,6 +69,17 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     });
   }
 
+  Future<void> _confirmClear() async {
+    final ok = await showConfirmDialog(context,
+      isDark: widget.isDark,
+      title: 'Clear this conversation?',
+      message: 'Your questions and Senay\'s answers will be removed from this phone.',
+      confirmLabel: 'Clear',
+      destructive: true,
+    );
+    if (ok) await _clearHistory();
+  }
+
   Future<void> _clearHistory() async {
     final prefs = await AccountPreferences.load();
     await prefs.remove('ai_chat_history');
@@ -88,18 +99,16 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     return Scaffold(
       backgroundColor: c.bg,
       body: SafeArea(child: Column(children: [
-        Container(
-          color: c.hero, padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-          child: Row(children: [
-            GestureDetector(onTap: () => Navigator.pop(context), child: Icon(Icons.arrow_back_ios, color: c.gold, size: 20)),
-            const SizedBox(width: 10),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('ሠናይ (Senay)', style: TextStyle(fontSize: 15, color: c.text, fontWeight: FontWeight.w800)),
-              Text('Your spiritual friend & guide', style: TextStyle(fontSize: 12, color: c.muted, fontStyle: FontStyle.italic)),
-            ])),
+        AppScreenHeader(
+          title: 'ሠናይ (Senay)',
+          subtitle: 'Your spiritual friend & guide',
+          isDark: widget.isDark,
+          showBack: true,
+          showBand: false,
+          actions: [
             if (_messages.isNotEmpty)
-              GestureDetector(onTap: _clearHistory, child: Icon(Icons.delete_outline, color: c.muted, size: 20)),
-          ]),
+              IconButton(tooltip: 'Clear conversation', onPressed: _confirmClear, icon: Icon(Icons.delete_outline, color: c.muted)),
+          ],
         ),
         Container(
           width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -112,7 +121,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
             if (GeminiService.isConfigured && _remainingToday != null) ...[
               const SizedBox(height: 6),
               Text('$_remainingToday of 5 questions left today 🕊️',
-                  style: TextStyle(color: c.gold, fontSize: 10.5, fontWeight: FontWeight.w600)),
+                  style: TextStyle(color: c.goldText, fontSize: 10.5, fontWeight: FontWeight.w600)),
             ],
           ]),
         ),
@@ -186,9 +195,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
           border: isUser ? null : Border.all(color: c.border, width: 0.5),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (!isUser) ...[Text('☩', style: TextStyle(fontSize: 14, color: c.gold)), const SizedBox(width: 8)],
+          if (!isUser) ...[Text('☩', style: TextStyle(fontSize: 14, color: c.goldText)), const SizedBox(width: 8)],
           Flexible(child: Text(m.text,
-              style: TextStyle(color: isUser ? (widget.isDark ? const Color(0xFF1B120B) : Colors.white) : c.text, fontSize: 13.5, height: 1.5))),
+              style: TextStyle(color: isUser ? (AppColors(widget.isDark).onGold) : c.text, fontSize: 13.5, height: 1.5))),
         ]),
       ),
     );
@@ -232,7 +241,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
             gradient: LinearGradient(colors: [Color(0xFFE3C878), Color(0xFFC9A84C), Color(0xFFA98937)]),
             shape: BoxShape.circle,
           ),
-          child: Icon(Icons.send, color: widget.isDark ? const Color(0xFF1B120B) : Colors.white, size: 18),
+          child: Icon(Icons.send, color: AppColors(widget.isDark).onGold, size: 18),
         ),
       ),
     ]),
