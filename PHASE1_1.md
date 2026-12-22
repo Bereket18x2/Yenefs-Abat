@@ -20,7 +20,7 @@ Use HTTPS POST to `https://us-central1-<project>.cloudfunctions.net/<endpoint>`,
 
 ## Erasure guarantees and operational dependencies
 
-A Firestore transaction deletes the profile, reserves the receipt and installs a UID lock. Rules consult the lock before private reads and writes. Backend quota and membership mutations read the lock within their transactions. The account can no longer create new spiritual records through these paths. An already-authorized in-flight provider request cannot be recalled.
+An atomic Firestore batch deletes the profile, reserves the receipt and installs a UID lock. Rules consult the lock before private reads and writes. Backend quota and membership mutations read the lock within their transactions. The account can no longer create new spiritual records through these paths. An already-authorized in-flight provider request cannot be recalled.
 
 Every five minutes the maintenance function selects up to twenty due jobs, processing up to six cleanup steps per job per invocation. Each pass removes matching membership and creator references, revokes affected family invites, deletes authored prayers across current **and former** groups, removes only that UID's reactions and deletes quota rows. Empty-family purges remove all remaining prayers and indexes. A surviving family keeps its other members and their records. The final step deletes Firebase Auth and atomically marks the receipt complete. A missing Auth user is a successful retry. The Auth deletion trigger also queues cleanup if a client or administrator removes an account directly. A direct Auth removal has an asynchronous trigger window before the lock exists.
 

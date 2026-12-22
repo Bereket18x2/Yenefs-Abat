@@ -1,6 +1,6 @@
 # Yenefs Abat · የነፍስ አባት
 
-Yenefs Abat is a Flutter companion for Ethiopian Orthodox Tewahedo faithful. It includes prayer and penance reminders, private confession preparation, a reflection journal, Ethiopian calendar conversion, fasting periods and feast countdowns. Signed-in users can form family groups, share prayer requests and ask an educational AI assistant questions in Amharic or English.
+Yenefs Abat is a Flutter companion for Ethiopian Orthodox Tewahedo faithful. It includes prayer and penance reminders, private confession preparation, a reflection journal, Ethiopian calendar conversion, fasting periods and feast countdowns. Signed-in users can form family groups and share prayer requests. The educational AI assistant supports Amharic and English when server-side processing is approved.
 
 Abenezer Mandefro and Bereket Elias developed the app at Finote Yared Abenet School of Jemo Medhanialem in Addis Ababa. The project is dedicated to የኔታ ዮሐንስ, teacher of the school and scholar of Degua.
 

@@ -16,15 +16,21 @@ function recent(authTime, now = Math.floor(Date.now() / 1000)) {
 async function enqueue(db, uid, receiptId = randomUUID()) {
   const lock = db.collection("deletions").doc(uid);
   const receipt = db.collection("deletionReceipts").doc(receiptId);
-  return db.runTransaction(async tx => {
-    const job = await tx.get(lock);
-    if (job.exists) return job.get("receiptId");
-    if ((await tx.get(receipt)).exists) return null;
-    tx.create(lock, {receiptId, nextRun: later(0)});
-    tx.create(receipt, {status:"pending"});
-    tx.delete(db.collection("users").doc(uid));
+  const batch = db.batch();
+  batch.create(lock, {receiptId, nextRun:later(0)});
+  batch.create(receipt, {status:"pending"});
+  batch.delete(db.collection("users").doc(uid));
+  try {
+    await batch.commit();
     return receiptId;
-  });
+  } catch (error) {
+    // Concurrent submissions share a single winning create. The stored ID
+    // also resolves an ambiguous commit acknowledgement on a later retry.
+    const existing = await lock.get();
+    if (existing.exists) return existing.get("receiptId");
+    if (error.code === 6 && (await receipt.get()).exists) return null;
+    throw error;
+  }
 }
 
 async function deletePage(db, query) {
@@ -156,4 +162,3 @@ async function maintain(db, auth) {
 }
 
 module.exports = {recent, enqueue, advance, maintain, purgeEmpty};
-
