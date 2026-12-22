@@ -1,0 +1,52 @@
+// Barrel of every app library, so feature files and the preview
+// harness can import the app in one line. lib/main.dart re-exports it
+// too, keeping `package:yenefs_abat/main.dart` a complete public API.
+
+export 'app.dart';
+export 'core/account_preferences.dart';
+export 'core/achievements.dart';
+export 'core/app_settings.dart';
+export 'core/ethiopian_calendar/ethiopian_calendar.dart';
+export 'core/fasting_calendar.dart';
+export 'core/geez_numerals.dart';
+export 'core/icon_pickers.dart';
+export 'core/notifications.dart';
+export 'data/daily_verses.dart';
+export 'data/eotc_calendar.dart';
+export 'data/reflection_questions.dart';
+export 'data/sins.dart';
+export 'data/synaxarium.dart';
+export 'models/family.dart';
+export 'models/penance.dart';
+export 'models/user_profile.dart';
+export 'screens/achievements_screen.dart';
+export 'screens/ai/ai_assistant_screen.dart';
+export 'screens/auth/sign_in_screen.dart';
+export 'screens/calendar/calendar_screen.dart';
+export 'screens/calendar/saint_story_screen.dart';
+export 'screens/confession/confess_screen.dart';
+export 'screens/confession/confession_guide_screen.dart';
+export 'screens/confession/confession_history_screen.dart';
+export 'screens/family/family_screen.dart';
+export 'screens/fasting/fasting_tracker_screen.dart';
+export 'screens/focus/focus_screens.dart';
+export 'screens/focus/reflection_gate_screen.dart';
+export 'screens/focus/reflection_journal_screen.dart';
+export 'screens/home/dashboard_widgets.dart';
+export 'screens/home/home_screen.dart';
+export 'screens/main_screen.dart';
+export 'screens/onboarding_screen.dart';
+export 'screens/penance/penance_screen.dart';
+export 'screens/priest/priest_screen.dart';
+export 'screens/settings/more_screen.dart';
+export 'screens/share_card_screen.dart';
+export 'screens/splash_screen.dart';
+export 'screens/support_us_screen.dart';
+export 'services/ai_service.dart';
+export 'services/streak_sync.dart';
+export 'theme/app_colors.dart';
+export 'theme/app_theme.dart';
+export 'widgets/celebration.dart';
+export 'widgets/floating_angel.dart';
+export 'widgets/manuscript.dart';
+export 'widgets/ui_kit.dart';
