@@ -6,7 +6,7 @@ Abenezer Mandefro and Bereket Elias developed the app at Finote Yared Abenet Sch
 
 ## Where information goes
 
-Confession preparation, reflections and chat history use account-prefixed device preferences. Family prayers and profiles use Firestore. Joining a family shares the user's name and streak activity with its members. Asking the AI sends the current question and recent conversation to a Cloud Function, which forwards message text to Gemini. The assistant provides general education. Personal spiritual guidance belongs with a qualified priest.
+Confession preparation, reflections and chat history use account-prefixed device preferences. Family prayers and profiles use Firestore. Joining a family shares the user's name with its members. Sharing streak activity requires an explicit choice for that family. The backend disables Gemini processing by default. An approved deployment forwards only the current question for eligible accounts. The assistant provides general education. Personal spiritual guidance belongs with a qualified priest.
 
 ## Development and testing
 
@@ -24,9 +24,10 @@ The backend tests create synthetic Auth accounts, use local Firestore rules and 
 ## Repository
 
 - `lib/main.dart` contains the application, calendar calculations, local storage and HTTP clients.
-- `functions/index.js` implements two authenticated HTTP endpoints in us-central1. POST /family accepts create, join and members actions. POST /ask accepts a messages array and returns text and remaining daily requests.
+- `functions/index.js` implements authenticated HTTP endpoints in us-central1. POST /family accepts create, join and members actions. POST /ask accepts a messages array and returns text and remaining daily requests when processing is enabled. POST /eraseAccount queues erasure after recent authentication.
 - `firestore.rules` controls profile access, membership changes and shared prayer requests.
 - `public/` contains the hosting site. Mobile assets are under `assets/`.
+- [Phase 1.1 privacy and lifecycle contracts](PHASE1_1.md) defines deletion, receipt lookup, invitation management, activity sharing and staging prerequisites.
 - [Phase 1 production-readiness assessment](PHASE1.md) records release blockers, privacy decisions and calendar fixture sources.
 
 [MIT License](LICENSE)

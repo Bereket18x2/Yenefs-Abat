@@ -1,5 +1,7 @@
 # Phase 1 production-readiness assessment
 
+For subsequent account erasure, invitation, sharing and Gemini changes, see the [Phase 1.1 assessment](PHASE1_1.md). This report records the original Phase 1 baseline.
+
 **Decision: hold production release.** The repository contains working authentication, transactional membership and quota controls. Device storage, reminders, deletion and external AI processing still require release decisions. This is a source and local-emulator assessment of the branch based on 6a2351e. Deployed rules, IAM, billing, backups, log sinks, mobile devices and live model outputs were outside the verification environment.
 
 | Severity | Finding and impact | Resolution or release criterion |

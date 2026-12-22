@@ -12,7 +12,7 @@ for (const host of [authHost, dbHost]) {
 }
 process.env.GCLOUD_PROJECT = project;
 process.env.GEMINI_API_KEY = "emulator-only";
-const {family, ask, eraseAccount} = require("../index");
+const {family, ask, eraseAccount, accountRemoved} = require("../index");
 const {getFirestore} = require("firebase-admin/firestore");
 const {getAuth} = require("firebase-admin/auth");
 const db = getFirestore();
@@ -54,7 +54,7 @@ test("authenticated family access, private profiles, quotas and immutable prayer
     });
     const {idToken} = await response.json();
     assert.ok(idToken);
-    await db.doc("users/"+uid).set({name:"Member",contact:email,familyId:null,currentStreak:2,lastCheckInDate:""});
+    await db.doc("users/"+uid).set({name:"Member",age:30,contact:email,familyId:null,currentStreak:2,lastCheckInDate:""});
     return {uid,token:idToken};
   }
   const [a,b,c] = await Promise.all([user(true),user(true),user(false)]);
@@ -90,6 +90,10 @@ test("authenticated family access, private profiles, quotas and immutable prayer
   assert.equal(providerCalls.length,0);
   assert.equal((await db.doc("requestLimits/"+a.uid+"/limits/ask").get()).exists,false);
   process.env.GEMINI_PROCESSING_APPROVAL = "approved-v1";
+  const youth = await user(true);
+  await db.doc("users/"+youth.uid).update({age:17});
+  assert.equal((await call("ask",youth.token,question)).status,403);
+  assert.equal(providerCalls.length,0);
   const results=await Promise.all(Array.from({length:7},()=>call("ask",a.token,question)));
   assert.equal(results.filter(r=>r.status===200).length,5);
   assert.equal(results.filter(r=>r.status===429).length,2);
@@ -118,6 +122,11 @@ test("authenticated family access, private profiles, quotas and immutable prayer
   }
   assert.equal((await doc(prayerPath,b.token,{method:"DELETE"})).status,403);
   assert.equal((await doc(prayerPath,a.token,{method:"DELETE"})).status,200);
+  providerMode = "ok";
+  const withHistory = {messages:[{role:"user",text:"Earlier private turn"},
+    {role:"model",text:"Earlier answer"},...question.messages]};
+  assert.equal((await call("ask",b.token,withHistory)).status,200);
+  assert.deepEqual(providerCalls.at(-1).contents,[{role:"user",parts:[{text:"A question"}]}]);
   const forwarded = providerCalls[0];
   assert.deepEqual(forwarded.contents,[{role:"user",parts:[{text:"A question"}]}]);
   // Leave through the same atomic write used by the Flutter client.
@@ -210,5 +219,20 @@ test("authenticated family access, private profiles, quotas and immutable prayer
     assert.equal((await db.doc("inviteCodes/LEGACY").get()).exists,false);
     assert.equal((await db.doc("inviteCodes/"+latest.inviteCode).get()).exists,false);
     assert.equal((await db.doc("deletionReceipts/"+payload.receiptId).get()).get("status"),"complete");
+
+    // Direct Auth deletion and duplicate delivery use the same durable job.
+    const solo = await (await call("family",outsider.token,{action:"create",name:"Last member"})).json();
+    const soloRef = db.doc("families/"+solo.familyId);
+    const soloInvite = (await soloRef.get()).get("inviteCode");
+    await soloRef.collection("prayerRequests").doc("history").set({authorUid:b.uid,prayedByUids:[]});
+    await getAuth().deleteUser(outsider.uid);
+    await accountRemoved.run({uid:outsider.uid},{});
+    await accountRemoved.run({uid:outsider.uid},{});
+    const directReceipt = (await db.doc("deletions/"+outsider.uid).get()).get("receiptId");
+    for (let i=0; i<30 && await advance(db,getAuth(),outsider.uid); i++) {}
+    assert.equal((await db.doc("deletionReceipts/"+directReceipt).get()).get("status"),"complete");
+    assert.equal((await soloRef.get()).exists,false);
+    assert.equal((await soloRef.collection("prayerRequests").get()).empty,true);
+    assert.equal((await db.doc("inviteCodes/"+soloInvite).get()).exists,false);
   });
 });

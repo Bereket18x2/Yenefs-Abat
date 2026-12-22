@@ -174,18 +174,22 @@ exports.ask = onRequest({...options, secrets: [geminiKey]}, endpoint(async (uid,
     throw new Failure(400, "Invalid messages");
   if (process.env.GEMINI_PROCESSING_APPROVAL !== "approved-v1")
     throw new Failure(503, "Assistant disabled");
+  const profile = await db.collection("users").doc(uid).get();
+  const age = profile.get("age");
+  if (!Number.isInteger(age) || age < 18 || age > 120)
+    throw new Failure(403, "Assistant unavailable for this account");
   const remaining = await quota(uid, "ask", 86400000, 5);
-  const text = await generateAnswer(messages);
+  const text = await generateAnswer(messages.at(-1).text);
   return {text, remaining};
 }));
 
-async function generateAnswer(messages) {
+async function generateAnswer(question) {
   try {
     const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent", {
       method: "POST", signal: AbortSignal.timeout(25000),
       headers: {"Content-Type": "application/json", "x-goog-api-key": geminiKey.value()},
       body: JSON.stringify({system_instruction: {parts: [{text: SYSTEM_PROMPT}]},
-        contents: messages.map(m => ({role: m.role, parts: [{text: m.text}]})),
+        contents: [{role:"user", parts:[{text:question}]}],
         generationConfig: {maxOutputTokens: 500}})
     });
     if (!response.ok) throw new Error();
