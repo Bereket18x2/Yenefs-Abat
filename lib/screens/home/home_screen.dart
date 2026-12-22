@@ -73,11 +73,17 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     // One-time: penance reminders scheduled by older versions carried the
     // penance name in a public notification. Re-schedule them with the
     // private, generic wording.
+    // Best-effort: a scheduling failure must never stop Home from loading,
+    // and the flag is only set once every reminder was re-scheduled.
     if (prefs.getBool('penance_reminders_private_v1') != true) {
-      for (final item in penance.where((i) => i.reminderEnabled && !i.finished)) {
-        await schedulePenanceReminder(item);
+      try {
+        for (final item in penance.where((i) => i.reminderEnabled && !i.finished)) {
+          await schedulePenanceReminder(item);
+        }
+        await prefs.setBool('penance_reminders_private_v1', true);
+      } catch (e) {
+        debugPrint('Penance reminder migration deferred: $e');
       }
-      await prefs.setBool('penance_reminders_private_v1', true);
     }
 
     if (!mounted) return;

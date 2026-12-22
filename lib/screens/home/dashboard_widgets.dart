@@ -346,7 +346,7 @@ class QuickActionsGrid extends StatelessWidget {
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: columns, mainAxisSpacing: 10, crossAxisSpacing: 10,
           // Taller tiles when the user has enlarged text in Settings.
-          childAspectRatio: textScale > 1.15 ? 0.68 : 0.82,
+          childAspectRatio: textScale > 1.15 ? 0.62 : 0.74,
         ),
         itemBuilder: (context, i) {
           final a = actions[i];

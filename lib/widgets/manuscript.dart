@@ -136,14 +136,23 @@ class ManuscriptHeading extends StatelessWidget {
   final AppColors c;
   const ManuscriptHeading(this.text, this.c, {super.key});
   @override
-  Widget build(BuildContext context) => Row(children: [
-    Transform.rotate(angle: math.pi / 4,
-      child: Container(width: 7, height: 7, decoration: BoxDecoration(color: c.terracotta, border: Border.all(color: c.gold, width: 0.8)))),
-    const SizedBox(width: 10),
-    Text(text, style: TextStyle(fontSize: 10, color: c.label, letterSpacing: 3, fontWeight: FontWeight.w700)),
-    const SizedBox(width: 10),
-    Expanded(child: Container(height: 1, color: c.gold.withAlpha(110))),
-  ]);
+  // The text is capped (ellipsis) so long bilingual headings never overflow
+  // on narrow screens / large text, while the gold rule still fills the rest.
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    child: LayoutBuilder(builder: (context, box) => Row(children: [
+      Transform.rotate(angle: math.pi / 4,
+        child: Container(width: 7, height: 7, decoration: BoxDecoration(color: c.terracotta, border: Border.all(color: c.gold, width: 0.8)))),
+      const SizedBox(width: 10),
+      ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: math.max(0, box.maxWidth - 51)),
+        child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 10, color: c.label, letterSpacing: 3, fontWeight: FontWeight.w700)),
+      ),
+      const SizedBox(width: 10),
+      Expanded(child: Container(height: 1, color: c.gold.withAlpha(110))),
+    ])),
+  );
 }
 
 /// Parchment background: a warm radial wash with a scatter of faint fibre

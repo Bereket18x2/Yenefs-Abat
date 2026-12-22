@@ -11,6 +11,8 @@ import 'dart:convert';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 
 import '../firebase_options.dart';
 import '../main.dart';
@@ -50,6 +52,9 @@ Future<void> main() async {
   try {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   } catch (_) {}
+  // Timezones without initNotifications(): the gallery must not pop permission dialogs.
+  tzdata.initializeTimeZones();
+  tz.setLocalLocation(tz.getLocation('Africa/Addis_Ababa'));
   await _seedDemoData();
   runApp(const _PreviewApp());
 }

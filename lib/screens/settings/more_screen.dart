@@ -138,7 +138,7 @@ class _MoreScreenState extends State<MoreScreen> {
   Widget _profileCard(AppColors c) {
     final p = _profile;
     final name = (p?.name.trim().isNotEmpty ?? false) ? p!.name.trim() : 'Your account';
-    final initials = name.split(RegExp(r'\s+')).where((s) => s.isNotEmpty).take(2).map((s) => s.characters.first).join();
+    final initials = p == null ? '' : name.split(RegExp(r'\s+')).where((s) => s.isNotEmpty).take(2).map((s) => s.characters.first).join();
     return SectionCard(
       isDark: widget.isDark,
       framed: true,
