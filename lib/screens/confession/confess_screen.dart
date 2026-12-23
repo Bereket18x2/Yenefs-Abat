@@ -32,11 +32,22 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
     _loadData();
   }
 
+  final Map<int, Timer> _noteTimers = {};
+
   @override
-  void dispose() { _tabCtrl.dispose(); super.dispose(); }
+  void dispose() {
+    // Flush pending note saves so nothing typed is lost on navigation.
+    for (final e in _noteTimers.entries) {
+      e.value.cancel();
+      _writeNote(e.key, _notes[e.key]?.text ?? '');
+    }
+    for (final c in _notes.values) { c.dispose(); }
+    _tabCtrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _loadData() async {
-    final prefs = await AccountPreferences.load();
+    final prefs = await ProtectedStore.load();
     final savedAtStr = prefs.getString('confession_saved_at');
     final historyRaw = prefs.getString('confession_history');
     setState(() {
@@ -53,18 +64,28 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
   }
 
   Future<void> _saveCheck(int i, bool val) async {
-    final prefs = await AccountPreferences.load();
+    final prefs = await ProtectedStore.load();
     await prefs.setBool('sin_$i', val);
     setState(() => _checked[i] = val);
   }
 
-  Future<void> _saveNote(int i, String val) async {
-    final prefs = await AccountPreferences.load();
+  // Notes are encrypted through the platform keystore; debounce so we
+  // write once per pause in typing instead of on every keystroke.
+  void _saveNote(int i, String val) {
+    _noteTimers[i]?.cancel();
+    _noteTimers[i] = Timer(const Duration(milliseconds: 600), () {
+      _noteTimers.remove(i);
+      _writeNote(i, val);
+    });
+  }
+
+  Future<void> _writeNote(int i, String val) async {
+    final prefs = await ProtectedStore.load();
     await prefs.setString('sin_note_$i', val);
   }
 
   Future<void> _saveAll() async {
-    final prefs = await AccountPreferences.load();
+    final prefs = await ProtectedStore.load();
     for (int i = 0; i < sins.length; i++) {
       await prefs.setBool('sin_$i', _checked[i] ?? false);
       await prefs.setString('sin_note_$i', _notes[i]?.text ?? '');
@@ -105,7 +126,7 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
   }
 
   Future<void> _markConfessedAndClear() async {
-    final prefs = await AccountPreferences.load();
+    final prefs = await ProtectedStore.load();
     // Save final snapshot to history before clearing
     final now = DateTime.now();
     final snapshot = <String, dynamic>{
@@ -145,7 +166,7 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
   }
 
   Future<void> _clearAll() async {
-    final prefs = await AccountPreferences.load();
+    final prefs = await ProtectedStore.load();
     for (int i = 0; i < sins.length; i++) {
       await prefs.setBool('sin_$i', false);
       await prefs.setString('sin_note_$i', '');

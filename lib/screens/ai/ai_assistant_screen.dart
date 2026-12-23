@@ -25,7 +25,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
-    final prefs = await AccountPreferences.load();
+    final prefs = await ProtectedStore.load();
     final raw = prefs.getString('ai_chat_history');
     if (raw != null) {
       final list = jsonDecode(raw) as List;
@@ -35,7 +35,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   }
 
   Future<void> _persist() async {
-    final prefs = await AccountPreferences.load();
+    final prefs = await ProtectedStore.load();
     await prefs.setString('ai_chat_history', jsonEncode(_messages.map((m) => m.toJson()).toList()));
   }
 
@@ -81,7 +81,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   }
 
   Future<void> _clearHistory() async {
-    final prefs = await AccountPreferences.load();
+    final prefs = await ProtectedStore.load();
     await prefs.remove('ai_chat_history');
     if (mounted) setState(() => _messages.clear());
   }

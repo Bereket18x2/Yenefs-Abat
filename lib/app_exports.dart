@@ -11,6 +11,7 @@ export 'core/fasting_calendar.dart';
 export 'core/geez_numerals.dart';
 export 'core/icon_pickers.dart';
 export 'core/notifications.dart';
+export 'core/protected_store.dart';
 export 'data/daily_verses.dart';
 export 'data/eotc_calendar.dart';
 export 'data/reflection_questions.dart';

@@ -20,7 +20,7 @@ class _ReflectionJournalScreenState extends State<ReflectionJournalScreen> {
   void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
-    final prefs = await AccountPreferences.load();
+    final prefs = await ProtectedStore.load();
     final raw = prefs.getString('reflection_journal');
     if (raw != null) {
       final list = jsonDecode(raw) as List;

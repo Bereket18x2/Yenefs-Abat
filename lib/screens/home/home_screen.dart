@@ -44,7 +44,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   Future<void> _loadData() async {
     final prefs = await AccountPreferences.load();
-    final lastConfStr = prefs.getString('last_confession');
+    final lastConfStr = (await ProtectedStore.load()).getString('last_confession');
     final lastCheckIn = prefs.getString('streak_last_checkin');
     final streak = prefs.getInt('streak_count') ?? 0;
     final longest = prefs.getInt('streak_longest') ?? 0;
@@ -214,8 +214,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   Future<void> _markConfessed() async {
     final now = DateTime.now();
-    final prefs = await AccountPreferences.load();
-    await prefs.setString('last_confession', now.toIso8601String());
+    await (await ProtectedStore.load()).setString('last_confession', now.toIso8601String());
     setState(() { _lastConfessionDate = now; _daysSinceConfession = 0; });
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(

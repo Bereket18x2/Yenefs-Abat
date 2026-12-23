@@ -192,7 +192,7 @@ class ReflectionJournalEntry {
 }
 
 Future<void> saveReflectionJournalEntry(ReflectionJournalEntry entry) async {
-  final prefs = await AccountPreferences.load();
+  final prefs = await ProtectedStore.load();
   final raw = prefs.getString('reflection_journal');
   final list = raw != null ? (jsonDecode(raw) as List) : [];
   list.add(entry.toJson());

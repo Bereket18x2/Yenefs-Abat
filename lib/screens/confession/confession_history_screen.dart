@@ -19,7 +19,7 @@ class _ConfessionHistoryScreenState extends State<ConfessionHistoryScreen> {
   void initState() { super.initState(); _loadHistory(); }
 
   Future<void> _loadHistory() async {
-    final prefs = await AccountPreferences.load();
+    final prefs = await ProtectedStore.load();
     final raw = prefs.getString('confession_history') ?? '[]';
     final list = jsonDecode(raw) as List;
     setState(() => _history = list.map((e) => Map<String, dynamic>.from(e)).toList());
@@ -27,7 +27,7 @@ class _ConfessionHistoryScreenState extends State<ConfessionHistoryScreen> {
 
   Future<void> _deleteEntry(int index) async {
     setState(() => _history.removeAt(index));
-    final prefs = await AccountPreferences.load();
+    final prefs = await ProtectedStore.load();
     await prefs.setString('confession_history', jsonEncode(_history));
   }
 
