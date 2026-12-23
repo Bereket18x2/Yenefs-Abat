@@ -37,13 +37,47 @@ Future<void> initNotifications() async {
   }
   const AndroidInitializationSettings androidSettings =
       AndroidInitializationSettings('@mipmap/ic_launcher');
+  // iOS: initialise without prompting; permission is requested in context
+  // the first time the user schedules a reminder (ensureNotificationPermission).
+  const DarwinInitializationSettings darwinSettings = DarwinInitializationSettings(
+    requestAlertPermission: false,
+    requestBadgePermission: false,
+    requestSoundPermission: false,
+  );
   const InitializationSettings settings =
-      InitializationSettings(android: androidSettings);
+      InitializationSettings(android: androidSettings, iOS: darwinSettings);
   await notificationsPlugin.initialize(settings);
   final androidImpl = notificationsPlugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   await androidImpl?.requestNotificationsPermission();
   await androidImpl?.requestExactAlarmsPermission();
 }
+
+/// Asks for notification permission where the platform needs a runtime
+/// prompt (iOS; Android 13+ is already prompted at launch). Returns false
+/// when the user has declined, so callers can explain how to enable it.
+Future<bool> ensureNotificationPermission() async {
+  final ios = notificationsPlugin.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>();
+  if (ios != null) {
+    final granted = await ios.requestPermissions(alert: true, sound: true, badge: false);
+    return granted ?? false;
+  }
+  final android = notificationsPlugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  if (android != null) return await android.areNotificationsEnabled() ?? true;
+  return true;
+}
+
+// iOS presentation. iOS cannot play the bundled .mp3 as a notification
+// sound (it needs .caf/.aiff/.wav in the app bundle), so it uses the
+// system default sound. Private reminders share a thread so they group
+// quietly; their text is generic, and iOS "Show Previews" settings apply.
+const DarwinNotificationDetails _darwinPrayer = DarwinNotificationDetails(
+  presentAlert: true, presentBanner: true, presentList: true, presentSound: true, presentBadge: false,
+  threadIdentifier: 'prayer',
+);
+const DarwinNotificationDetails _darwinPrivate = DarwinNotificationDetails(
+  presentAlert: true, presentBanner: true, presentList: true, presentSound: true, presentBadge: false,
+  threadIdentifier: 'personal',
+);
 
 /// Schedules a daily notification at [hour]:[minute].
 ///
@@ -89,7 +123,7 @@ Future<void> schedulePrayerNotification(int id, int hour, int minute, String lab
     private ? label : '🕯 $label',
     body ?? 'It is time for your prayer — ጸሎት ጊዜ ነው',
     scheduled,
-    NotificationDetails(android: androidDetails),
+    NotificationDetails(android: androidDetails, iOS: private ? _darwinPrivate : _darwinPrayer),
     androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
     uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
     matchDateTimeComponents: DateTimeComponents.time,
@@ -141,7 +175,7 @@ Future<void> showConfessionNotification() async {
   );
   await notificationsPlugin.show(999, privateReminderTitle,
       'It may be a good time to visit your spiritual father · የነፍስ አባትዎን ለመጎብኘት ጊዜው ሊሆን ይችላል',
-      const NotificationDetails(android: androidDetails));
+      const NotificationDetails(android: androidDetails, iOS: _darwinPrivate));
 }
 
 /// Shows the confession reminder at most once per calendar day per account.

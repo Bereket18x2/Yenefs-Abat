@@ -142,6 +142,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     await prefs.setString(key, time);
     if (time.isNotEmpty) {
       if (mounted) await maybeUnlockAchievement(context, 'first_prayer', widget.isDark);
+      if (mounted) await ensureRemindersAllowed(context);
       final parts = time.split(':');
       await schedulePrayerNotification(notifId, int.parse(parts[0]), int.parse(parts[1]), label);
     } else {

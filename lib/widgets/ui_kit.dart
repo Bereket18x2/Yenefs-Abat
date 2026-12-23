@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 import 'manuscript.dart';
+import '../core/notifications.dart';
 
 /// Shared building blocks for the manuscript visual language, so screens
 /// stop hand-rolling the same headers, buttons and cards with slightly
@@ -319,4 +320,17 @@ Future<bool> showConfirmDialog(
     ),
   );
   return result ?? false;
+}
+
+/// Requests notification permission in context (iOS prompts here the first
+/// time) and, if reminders are blocked, tells the user how to allow them.
+/// Scheduling still proceeds so reminders start working once allowed.
+Future<void> ensureRemindersAllowed(BuildContext context) async {
+  final granted = await ensureNotificationPermission();
+  if (granted || !context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+    duration: Duration(seconds: 6),
+    content: Text('Notifications are turned off for Yenefs Abat. To get reminders, allow notifications in your phone\'s Settings.\n'
+        'ማስታወሻ ለማግኘት በስልክዎ መቼቶች ውስጥ ማሳወቂያዎችን ይፍቀዱ።'),
+  ));
 }
