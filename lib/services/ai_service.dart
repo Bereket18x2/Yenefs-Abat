@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -35,7 +36,7 @@ const List<String> aiStarterQuestions = [
   'Why do we fast on Wednesdays and Fridays?',
 ];
 
-enum AiResultKind { ok, notConfigured, rateLimited, offline, timeout, apiError }
+enum AiResultKind { ok, notConfigured, rateLimited, offline, timeout, apiError, disabled, ineligible }
 
 class AiResult {
   final AiResultKind kind;
@@ -46,7 +47,12 @@ class AiResult {
 
 class BackendApiFailure implements Exception {
   final int status;
-  const BackendApiFailure(this.status);
+  /// The server's `{"error": "…"}` text, if any. Used only to branch on
+  /// known values (e.g. "Assistant disabled"); never log it.
+  final String? message;
+  const BackendApiFailure(this.status, [this.message]);
+  @override
+  String toString() => 'BackendApiFailure($status)'; // no server text in logs
 }
 
 Future<Map<String, dynamic>> callBackendFunction(String endpoint, Map<String, dynamic> body) async {
@@ -57,7 +63,14 @@ Future<Map<String, dynamic>> callBackendFunction(String endpoint, Map<String, dy
     headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
     body: jsonEncode(body),
   ).timeout(const Duration(seconds: 40));
-  if (response.statusCode != 200) throw BackendApiFailure(response.statusCode);
+  if (response.statusCode != 200) {
+    String? message;
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is Map && decoded['error'] is String) message = decoded['error'] as String;
+    } catch (_) { /* Non-JSON error body. */ }
+    throw BackendApiFailure(response.statusCode, message);
+  }
   return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
 }
 
@@ -68,30 +81,42 @@ class GeminiService {
   static const _timeoutMessage = "That took too long. Please try again.\n\nይህ በጣም ረጅም ጊዜ ወስዷል። እባክዎ ደግመው ይሞክሩ።";
   static const _apiErrorMessage = "Something went wrong. Please try again shortly.\n\nችግር ተፈጥሯል። እባክዎ ትንሽ ቆይተው ደግመው ይሞክሩ።";
 
-  /// Sends [question] to Gemini with the last ~10 messages of [history] as
-  /// context. Never throws — every failure mode maps to a graceful,
-  /// bilingual AiResult instead.
+  static const disabledMessage = "Senay isn't available right now. For questions about faith, confession or your spiritual life, please speak with your spiritual father or a priest at your local church.\n\nሠናይ በአሁኑ ጊዜ አይገኝም። ስለ እምነት፣ ንስሐ ወይም መንፈሳዊ ሕይወትዎ ጥያቄ ካለዎት የነፍስ አባትዎን ወይም በአቅራቢያዎ ያለ ካህን ያነጋግሩ።";
+  static const _ineligibleMessage = "Senay isn't available for this account. Please speak with your spiritual father or a priest at your local church.\n\nሠናይ ለዚህ መለያ አይገኝም። እባክዎ የነፍስ አባትዎን ወይም ካህን ያነጋግሩ።";
+  static const _signInAgainMessage = "Please sign in again and retry.\n\nእባክዎ እንደገና ይግቡና ይሞክሩ።";
+
+  /// Sends only [question] — a single turn. The backend answers each
+  /// question on its own (Phase 1.1 contract), so earlier messages are not
+  /// sent; [history] is accepted for API compatibility and ignored.
+  /// Never throws — every failure maps to a bilingual AiResult.
   static Future<AiResult> ask(List<ChatMessage> history, String question) async {
-    final recent = history.length > 10 ? history.sublist(history.length - 10) : history;
     try {
       final result = await callBackendFunction('ask', {'messages': [
-        for (final m in recent) {'role': m.role == 'user' ? 'user' : 'model',
-          'text': m.text.length > 4000 ? m.text.substring(0, 4000) : m.text},
         {'role': 'user', 'text': question},
       ]});
       return AiResult(kind: AiResultKind.ok, text: result['text'] as String,
-        questionsRemainingToday: result['remaining'] as int);
+        questionsRemainingToday: result['remaining'] as int?);
     } on BackendApiFailure catch (e) {
-      if (e.status == 429) {
-        return const AiResult(kind: AiResultKind.rateLimited, text: _dailyLimitMessage, questionsRemainingToday: 0);
+      switch (e.status) {
+        case 429:
+          return const AiResult(kind: AiResultKind.rateLimited, text: _dailyLimitMessage, questionsRemainingToday: 0);
+        case 503 when e.message == 'Assistant disabled':
+          return const AiResult(kind: AiResultKind.disabled, text: disabledMessage);
+        case 403:
+          return const AiResult(kind: AiResultKind.ineligible, text: _ineligibleMessage);
+        case 401:
+          return const AiResult(kind: AiResultKind.apiError, text: _signInAgainMessage);
+        default:
+          return const AiResult(kind: AiResultKind.apiError, text: _apiErrorMessage);
       }
     } on TimeoutException {
       return const AiResult(kind: AiResultKind.timeout, text: _timeoutMessage);
     } on http.ClientException {
       return const AiResult(kind: AiResultKind.offline, text: _offlineMessage);
+    } on SocketException {
+      return const AiResult(kind: AiResultKind.offline, text: _offlineMessage);
     } catch (_) {
       return const AiResult(kind: AiResultKind.apiError, text: _apiErrorMessage);
     }
-    return const AiResult(kind: AiResultKind.apiError, text: _apiErrorMessage);
   }
 }

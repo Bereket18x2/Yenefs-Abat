@@ -20,11 +20,19 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   bool _sending = false;
   bool _loaded = false;
   int? _remainingToday;
+  /// The backend said the assistant is off (HTTP 503 "Assistant disabled")
+  /// or not available for this account (403). Remembered for a day so the
+  /// user isn't invited to type a question that cannot be answered.
+  bool _unavailable = false;
+  static const _unavailableKey = 'ai_assistant_unavailable_at';
 
   @override
   void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
+    final settings = await AccountPreferences.load();
+    final at = settings.getInt(_unavailableKey);
+    _unavailable = at != null && DateTime.now().millisecondsSinceEpoch - at < const Duration(hours: 24).inMilliseconds;
     final prefs = await ProtectedStore.load();
     final raw = prefs.getString('ai_chat_history');
     if (raw != null) {
@@ -52,6 +60,14 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     _scrollToEnd();
     final result = await GeminiService.ask(history, capped);
     if (!mounted) return;
+    if (result.kind == AiResultKind.disabled || result.kind == AiResultKind.ineligible) {
+      // Nothing was answered: drop the question rather than store it.
+      final settings = await AccountPreferences.load();
+      await settings.setInt(_unavailableKey, DateTime.now().millisecondsSinceEpoch);
+      if (!mounted) return;
+      setState(() { _messages.removeLast(); _sending = false; _unavailable = true; _inputCtrl.text = capped; });
+      return;
+    }
     setState(() {
       _messages.add(ChatMessage(role: 'assistant', text: result.text, timestamp: DateTime.now()));
       _sending = false;
@@ -68,6 +84,29 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
       }
     });
   }
+
+  Future<void> _checkAgain() async {
+    final settings = await AccountPreferences.load();
+    await settings.remove(_unavailableKey);
+    if (mounted) setState(() => _unavailable = false);
+  }
+
+  Widget _unavailableView(AppColors c) => EmptyState(
+    icon: Icons.volunteer_activism_outlined,
+    isDark: widget.isDark,
+    title: 'Senay is not available right now',
+    subtitle: GeminiService.disabledMessage,
+    action: Column(children: [
+      PrimaryButton(
+        isDark: widget.isDark,
+        label: 'Find a church near you · ቤተ ክርስቲያን',
+        icon: Icons.location_on_outlined,
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PriestScreen(isDark: widget.isDark))),
+      ),
+      const SizedBox(height: 8),
+      TextButton(onPressed: _checkAgain, child: const Text('Try again later · እንደገና ይሞክሩ')),
+    ]),
+  );
 
   Future<void> _confirmClear() async {
     final ok = await showConfirmDialog(context,
@@ -115,7 +154,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
           color: c.goldBg,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(
-              'Senay is an AI helper, not a substitute for your spiritual father (የነፍስ አባት).\nሠናይ የAI ረዳት እንጂ የነፍስ አባትዎን አይተካም።',
+              'Senay is an AI helper, not a substitute for your spiritual father (የነፍስ አባት). Each question is answered on its own — Senay does not see your earlier messages. Please don\'t share confession details.\nሠናይ የAI ረዳት እንጂ የነፍስ አባትዎን አይተካም። እያንዳንዱ ጥያቄ ለብቻው ይመለሳል።',
               style: TextStyle(color: c.text, fontSize: 11, height: 1.5),
             ),
             if (GeminiService.isConfigured && _remainingToday != null) ...[
@@ -131,6 +170,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
               ? Center(child: CircularProgressIndicator(color: c.gold))
               : !GeminiService.isConfigured
                   ? _notConfigured(c)
+                  : _unavailable
+                  ? _unavailableView(c)
                   : _messages.isEmpty
                       ? _starterView(c)
                       : ListView.builder(
@@ -143,7 +184,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                           },
                         ),
         ),
-        if (GeminiService.isConfigured) _inputRow(c),
+        if (GeminiService.isConfigured && !_unavailable) _inputRow(c),
       ])),
     );
   }
