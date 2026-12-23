@@ -319,16 +319,19 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
     setState(() {
       try {
         if (_convToEth) {
-          final eth = EthiopianCalendar.fromGregorian(DateTime(
-            int.parse(_gregYearCtrl.text), int.parse(_gregMonthCtrl.text), int.parse(_gregDayCtrl.text)));
+          final y = int.parse(_gregYearCtrl.text.trim()), m = int.parse(_gregMonthCtrl.text.trim()), d = int.parse(_gregDayCtrl.text.trim());
+          final g = DateTime(y, m, d);
+          // DateTime silently rolls Feb 30 over into March; reject instead.
+          if (y < 1 || g.year != y || g.month != m || g.day != d) throw ArgumentError('Invalid Gregorian date');
+          final eth = EthiopianCalendar.fromGregorian(g);
           _convResult = '✝  ${eth.monthName} ${eth.day}, ${eth.year}\n${eth.monthNameAmharic} ${eth.day}, ${eth.year}\n${eth.zemene}';
         } else {
           final greg = EthiopianCalendar.toGregorian(
-            int.parse(_ethDayCtrl.text), int.parse(_ethMonthCtrl.text), int.parse(_ethYearCtrl.text));
+            int.parse(_ethDayCtrl.text.trim()), int.parse(_ethMonthCtrl.text.trim()), int.parse(_ethYearCtrl.text.trim()));
           const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
           _convResult = '📅  ${months[greg.month - 1]} ${greg.day}, ${greg.year}';
         }
-      } catch (e) { _convResult = '⚠  Please enter valid numbers'; }
+      } catch (e) { _convResult = '⚠  That date does not exist. Check the day and month.\nቀኑን እና ወሩን ያረጋግጡ።'; }
     });
   }
 

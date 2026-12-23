@@ -32,25 +32,42 @@ class EthiopianCalendar {
     }
     return t + d;
   }
+  // Conversions go through the Julian Day Number (JDN), computed in UTC so
+  // daylight-saving shifts can never move a date. The Ethiopian (Amete
+  // Mihret) epoch below makes Meskerem 1 fall on Sept 12 in the Gregorian
+  // year after an Ethiopian leap year (y % 4 == 3, six-day Pagume) and on
+  // Sept 11 otherwise — the rule the previous implementation got backwards
+  // for one year in four.
+  static const int _ethiopicEpochJdn = 1723856;
+  static const int _jdnOf2000Jan1 = 2451545;
+
+  static int _gregorianToJdn(DateTime g) =>
+      DateTime.utc(g.year, g.month, g.day).difference(DateTime.utc(2000, 1, 1)).inDays + _jdnOf2000Jan1;
+
+  static int _ethiopianToJdn(int d, int m, int y) =>
+      _ethiopicEpochJdn + 365 + 365 * (y - 1) + (y ~/ 4) + 30 * m + d - 31;
+
+  /// Whether (d, m, y) is a real Ethiopian date (Pagume has 5 or 6 days).
+  static bool isValidDate(int d, int m, int y) =>
+      y >= 1 && m >= 1 && m <= 13 && d >= 1 && d <= daysInMonth(m, y);
+
   static EthiopianDate fromGregorian(DateTime g) {
-    final bool gL = (g.year % 4 == 0 && g.year % 100 != 0) || g.year % 400 == 0;
-    final int nyD = gL ? 12 : 11;
-    int eY = (g.month > 9 || (g.month == 9 && g.day >= nyD)) ? g.year - 7 : g.year - 8;
-    final int nyGY = eY + 7;
-    final bool nyGL = (nyGY % 4 == 0 && nyGY % 100 != 0) || nyGY % 400 == 0;
-    final DateTime ethNY = DateTime(nyGY, 9, nyGL ? 12 : 11);
-    final int diff = g.difference(ethNY).inDays;
-    int eM = (diff ~/ 30) + 1;
-    int eD = (diff % 30) + 1;
-    if (eM > 13) { eM = 13; eD = diff - 360 + 1; }
-    return EthiopianDate(day: eD, month: eM, year: eY);
+    final offset = _gregorianToJdn(g) - _ethiopicEpochJdn;
+    final r = offset % 1461;
+    final n = (r % 365) + 365 * (r ~/ 1460);
+    final year = 4 * (offset ~/ 1461) + (r ~/ 365) - (r ~/ 1460);
+    return EthiopianDate(day: (n % 30) + 1, month: (n ~/ 30) + 1, year: year);
   }
+
+  /// The Gregorian date (local midnight) of Ethiopian day [d] of month [m]
+  /// in year [y]. Throws [ArgumentError] for a date that does not exist,
+  /// e.g. Pagume 6 in a common year.
   static DateTime toGregorian(int d, int m, int y) {
-    final int gY = y + 7;
-    final bool gL = (gY % 4 == 0 && gY % 100 != 0) || gY % 400 == 0;
-    final DateTime ethNY = DateTime(gY, 9, gL ? 12 : 11);
-    return ethNY.add(Duration(days: (m - 1) * 30 + (d - 1)));
+    if (!isValidDate(d, m, y)) throw ArgumentError('Invalid Ethiopian date $d/$m/$y');
+    final utc = DateTime.utc(2000, 1, 1).add(Duration(days: _ethiopianToJdn(d, m, y) - _jdnOf2000Jan1));
+    return DateTime(utc.year, utc.month, utc.day);
   }
+
   static EthiopianDate today() => fromGregorian(DateTime.now());
 }
 
