@@ -74,8 +74,12 @@ class _ReflectionGateScreenState extends State<ReflectionGateScreen> {
     _next();
   }
 
+  // Sensitive: FLAG_SECURE on Android + app-switcher cover (see SensitiveScreen).
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      SensitiveScreen(isDark: widget.isDark, child: Builder(builder: _buildContent));
+
+  Widget _buildContent(BuildContext context) {
     final c = AppColors(widget.isDark);
     return PopScope(
       canPop: false,

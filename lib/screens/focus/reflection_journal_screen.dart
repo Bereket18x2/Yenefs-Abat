@@ -29,8 +29,12 @@ class _ReflectionJournalScreenState extends State<ReflectionJournalScreen> {
     if (mounted) setState(() => _loaded = true);
   }
 
+  // Sensitive: FLAG_SECURE on Android + app-switcher cover (see SensitiveScreen).
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      SensitiveScreen(isDark: widget.isDark, child: Builder(builder: _buildContent));
+
+  Widget _buildContent(BuildContext context) {
     final c = AppColors(widget.isDark);
     return Scaffold(
       backgroundColor: c.bg,

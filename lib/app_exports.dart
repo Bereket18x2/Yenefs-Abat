@@ -52,4 +52,5 @@ export 'widgets/celebration.dart';
 export 'widgets/deletion_status_banner.dart';
 export 'widgets/floating_angel.dart';
 export 'widgets/manuscript.dart';
+export 'widgets/sensitive_screen.dart';
 export 'widgets/ui_kit.dart';

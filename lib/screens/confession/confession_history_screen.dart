@@ -37,8 +37,12 @@ class _ConfessionHistoryScreenState extends State<ConfessionHistoryScreen> {
     return '${months[d.month-1]} ${d.day}, ${d.year}  ${d.hour.toString().padLeft(2,'0')}:${d.minute.toString().padLeft(2,'0')}';
   }
 
+  // Sensitive: FLAG_SECURE on Android + app-switcher cover (see SensitiveScreen).
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      SensitiveScreen(isDark: widget.isDark, child: Builder(builder: _buildContent));
+
+  Widget _buildContent(BuildContext context) {
     final c = AppColors(widget.isDark);
     return Scaffold(
       backgroundColor: c.bg,
