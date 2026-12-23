@@ -64,7 +64,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     }
 
     final penance = <PenanceItem>[];
-    final penanceRaw = prefs.getString('penance_items');
+    final penanceRaw = (await ProtectedStore.load()).getString('penance_items');
     if (penanceRaw != null) {
       try {
         penance.addAll((jsonDecode(penanceRaw) as List).map((e) => PenanceItem.fromJson(Map<String, dynamic>.from(e as Map))));

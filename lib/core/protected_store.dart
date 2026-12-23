@@ -6,7 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Encrypted, account-scoped storage for the app's most sensitive local
 /// data: the confession checklist and notes, saved confessions, the last
-/// confession date, the reflection journal and the AI chat history.
+/// confession date, assigned penance, the reflection journal and the AI
+/// chat history.
 ///
 /// Values live in flutter_secure_storage — encrypted with a key held by the
 /// Android Keystore / iOS Keychain, never by the app's own files — under a
@@ -31,7 +32,7 @@ class ProtectedStore {
       key.startsWith('sin_') ||
       const {
         'confession_saved', 'confession_saved_at', 'confession_history', 'last_confession',
-        'reflection_journal', 'ai_chat_history',
+        'reflection_journal', 'ai_chat_history', 'penance_items',
       }.contains(key);
 
   final String _namespace;

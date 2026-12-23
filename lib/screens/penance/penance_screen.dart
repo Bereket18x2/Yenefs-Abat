@@ -23,7 +23,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
   void initState() { super.initState(); _loadData(); }
 
   Future<void> _loadData() async {
-    final prefs = await AccountPreferences.load();
+    final prefs = await ProtectedStore.load();
     final raw = prefs.getString('penance_items');
     if (raw != null) {
       final list = jsonDecode(raw) as List;
@@ -37,7 +37,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
   }
 
   Future<void> _saveData() async {
-    final prefs = await AccountPreferences.load();
+    final prefs = await ProtectedStore.load();
     await prefs.setString('penance_items', jsonEncode(_items.map((e) => e.toJson()).toList()));
   }
 
