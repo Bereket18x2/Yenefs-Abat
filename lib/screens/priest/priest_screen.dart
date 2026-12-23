@@ -294,7 +294,7 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
     setState(() { _busy = true; _activeCategory = id; _sel = null; });
     // Single fast query — all christian places of worship; EOTC filtering happens locally
     final q = '[out:json][timeout:15];'
-        'nwr["amenity"="place_of_worship"]["religion"!~"^(muslim|jewish|buddhist|hindu)$"](around:8000,$lat,$lng);'
+        'nwr["amenity"="place_of_worship"]["religion"!~"^(muslim|jewish|buddhist|hindu)\$"](around:8000,$lat,$lng);'
         'out center 500;';
     final body = await _overpassFetch(q);
     if (!mounted || token != _request) return;
