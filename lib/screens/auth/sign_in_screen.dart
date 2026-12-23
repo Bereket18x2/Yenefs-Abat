@@ -303,6 +303,7 @@ class _SignInScreenState extends State<SignInScreen> {
                 ManuscriptRule(isDark: widget.isDark, width: 110),
               ])),
               const SizedBox(height: 22),
+              DeletionStatusBanner(isDark: widget.isDark),
               SectionCard(
                 isDark: widget.isDark,
                 framed: true,

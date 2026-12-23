@@ -68,6 +68,13 @@ class _YenefsAbatAppState extends State<YenefsAbatApp> with WidgetsBindingObserv
     fontSizeNotifier.value = prefs.getDouble('font_size') ?? 1.0;
     angelVisibleNotifier.value = prefs.getBool('angel_visible') ?? true;
     try {
+      // If a deletion was accepted but the app stopped before local cleanup,
+      // finish it now (erase protected data, cancel reminders, sign out).
+      final erasure = await AccountDeletionService.pending();
+      final signedIn = FirebaseAuth.instance.currentUser;
+      if (erasure != null && erasure.accepted && signedIn?.uid == erasure.uid) {
+        await AccountDeletionService.finishLocalCleanup(erasure.uid);
+      }
       final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
         // Reload to get latest emailVerified status

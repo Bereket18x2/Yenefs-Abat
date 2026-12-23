@@ -20,11 +20,107 @@ class MoreScreen extends StatefulWidget {
 
 class _MoreScreenState extends State<MoreScreen> {
   bool _notificationsEnabled = true;
+  /// An earlier deletion attempt for this account whose outcome is unknown.
+  bool _deletionUnfinished = false;
   double _fontSize = 1.0;
   UserProfile? _profile;
 
   @override
-  void initState() { super.initState(); _loadPrefs(); }
+  void initState() { super.initState(); _loadPrefs(); _checkPendingDeletion(); }
+
+  Future<void> _checkPendingDeletion() async {
+    final p = await AccountDeletionService.pending();
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (mounted) setState(() => _deletionUnfinished = p != null && !p.accepted && p.uid == uid);
+  }
+
+  Future<void> _startAccountDeletion() async {
+    final c = AppColors(widget.isDark);
+    final proceed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Delete your account?'),
+      content: SingleChildScrollView(child: Text(
+        'This permanently deletes your Yenefs Abat account:\n'
+        '• your profile and sign-in\n'
+        '• your family memberships, the prayer requests you posted and your "prayed" reactions\n'
+        '• your assistant usage records\n\n'
+        'On this phone we also erase your confession list and notes, saved confessions, reflections, chat history and reminders.\n\n'
+        'Other family members keep their own records. Copies, screenshots or messages others already saved cannot be recalled, and backups may take time to expire.\n\n'
+        'መለያዎ እና መረጃዎ በቋሚነት ይሰረዛሉ። ይህ ሊቀለበስ አይችልም።',
+        style: TextStyle(color: c.text, fontSize: 13.5, height: 1.5),
+      )),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel', style: TextStyle(color: c.muted))),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          style: FilledButton.styleFrom(backgroundColor: c.red, foregroundColor: c.onPrimary),
+          child: const Text('Continue'),
+        ),
+      ],
+    ));
+    if (proceed != true || !mounted) return;
+    await _askPasswordAndErase();
+  }
+
+  Future<void> _askPasswordAndErase() async {
+    final c = AppColors(widget.isDark);
+    final ctrl = TextEditingController();
+    final password = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Confirm with your password'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('For your protection, enter your password to permanently delete the account.', style: TextStyle(color: c.muted, fontSize: 13, height: 1.4)),
+        const SizedBox(height: 12),
+        TextField(controller: ctrl, obscureText: true, autofocus: true, autocorrect: false, enableSuggestions: false,
+            autofillHints: const [AutofillHints.password],
+            decoration: const InputDecoration(hintText: 'Password')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text('Cancel', style: TextStyle(color: c.muted))),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, ctrl.text),
+          style: FilledButton.styleFrom(backgroundColor: c.red, foregroundColor: c.onPrimary),
+          child: const Text('Delete permanently'),
+        ),
+      ],
+    ));
+    ctrl.dispose();
+    if (password == null || password.isEmpty || !mounted) return;
+
+    showDialog<void>(context: context, barrierDismissible: false, builder: (_) => PopScope(
+      canPop: false,
+      child: AlertDialog(content: Row(children: [
+        CircularProgressIndicator(color: c.gold),
+        const SizedBox(width: 18),
+        const Expanded(child: Text('Deleting your account…')),
+      ])),
+    ));
+    final result = await AccountDeletionService.erase(password: password);
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop(); // progress dialog
+
+    switch (result) {
+      case ErasureResult.accepted:
+        if (widget.onSignedOut != null) {
+          widget.onSignedOut!();
+        } else {
+          Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const YenefsAbatApp()), (r) => false);
+        }
+      case ErasureResult.reauthFailed:
+        _deletionMessage('That password did not work, or your sign-in expired. Nothing was deleted. Please try again.');
+      case ErasureResult.unconfirmed:
+        setState(() => _deletionUnfinished = true);
+        _deletionMessage("We couldn't confirm the deletion request reached our servers. Check your connection and tap \"Finish deleting account\" to retry — it is safe to retry.");
+      case ErasureResult.failed:
+        _deletionMessage('The account could not be deleted right now. Nothing on this phone was removed. Please try again later.');
+    }
+  }
+
+  void _deletionMessage(String msg) {
+    showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Account deletion'),
+      content: Text(msg),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+    ));
+  }
 
   Future<void> _loadPrefs() async {
     final prefs = await AccountPreferences.load();
@@ -364,7 +460,26 @@ class _MoreScreenState extends State<MoreScreen> {
               style: OutlinedButton.styleFrom(side: BorderSide(color: c.red.withAlpha(140))),
             ),
           ),
-          const SizedBox(height: 20),
+          if (_deletionUnfinished) ...[
+            const SizedBox(height: 14),
+            SectionCard(
+              isDark: widget.isDark,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('An account deletion request was not confirmed.', style: TextStyle(color: c.text, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                Text('Retrying is safe — it sends the same request again.', style: TextStyle(color: c.muted, fontSize: 12.5)),
+                const SizedBox(height: 10),
+                PrimaryButton(isDark: widget.isDark, label: 'Finish deleting account', onPressed: _askPasswordAndErase),
+              ]),
+            ),
+          ],
+          const SizedBox(height: 6),
+          TextButton.icon(
+            onPressed: _startAccountDeletion,
+            icon: Icon(Icons.person_remove_outlined, color: c.red, size: 18),
+            label: Text('Delete account · መለያ ሰርዝ', style: TextStyle(color: c.red, fontWeight: FontWeight.w600)),
+          ),
+          const SizedBox(height: 14),
           Text('Yenefs Abat v1.1.0', style: TextStyle(fontSize: 11, color: c.muted, fontStyle: FontStyle.italic)),
           Text('Made with love for EOTC faithful', style: TextStyle(fontSize: 11, color: c.muted, fontStyle: FontStyle.italic)),
           const SizedBox(height: 16),
