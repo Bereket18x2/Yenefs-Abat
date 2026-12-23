@@ -67,7 +67,11 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
   List<Map<String, dynamic>> _suggestions = [];
   List<String> _recents = [];
   List<Map<String, dynamic>> _favorites = [];
-  Timer? _debounce;
+  int _request = 0;
+  int _gps = 0;
+  bool _exploring = false;
+  DateTime? _lastSearch;
+  AnimationController? _flight;
 
   // ── On-map route (free — OSRM, no Google Maps handoff) ──
   List<LatLng> _routePoints = [];
@@ -88,13 +92,16 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
     super.initState();
     _pulse = AnimationController(vsync: this, duration: const Duration(seconds: 2))..repeat();
     _loadSaved();
-    _initLocation();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _initLocation();
+    });
   }
 
   @override
   void dispose() {
     _pulse.dispose();
-    _debounce?.cancel();
+    _flight?.dispose();
+    _map.dispose();
     _searchCtrl.dispose();
     _searchFocus.dispose();
     super.dispose();
@@ -103,6 +110,7 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
   // ── Persistence ──
   Future<void> _loadSaved() async {
     final prefs = await AccountPreferences.load();
+    if (!mounted) return;
     setState(() {
       _recents = prefs.getStringList('map_recents') ?? [];
       final favRaw = prefs.getString('map_favorites');
@@ -139,77 +147,84 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
   // ── Location ──
   int _locFix = 0; // 0=retry gps · 1=open location settings · 2=open app settings
   Future<void> _initLocation() async {
+    final gps = ++_gps;
+    _exploring = false;
     setState(() { _locating = true; _error = ''; _locFix = 0; });
+    bool current() => mounted && gps == _gps;
+    LatLng? loaded;
+    void showArea(LatLng area) {
+      if (!current() || _exploring || _searchOpen || _sel != null) return;
+      loaded = area;
+      _map.move(area, 14.2);
+      _loadCategory(_activeCategory, at: area);
+    }
+    void fallback(String message, int fix) {
+      if (!current()) return;
+      setState(() { _locating = false; _error = message; _locFix = fix; });
+      if (loaded == null && !_exploring && !_searchOpen && _sel == null) {
+        _loadCategory(_activeCategory, at: _map.camera.center);
+      }
+    }
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        setState(() { _locating = false; _error = 'Location is turned off on this phone.'; _locFix = 1; });
-        return;
-      }
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!current()) return;
+      if (!enabled) { fallback('GPS off. Move the map and search this area.', 1); return; }
       var perm = await Geolocator.checkPermission();
+      if (!current()) return;
       if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
-      if (perm == LocationPermission.deniedForever) {
-        setState(() { _locating = false; _error = 'Location permission is blocked — allow it in Settings.'; _locFix = 2; });
+      if (!current()) return;
+      if (perm != LocationPermission.always && perm != LocationPermission.whileInUse) {
+        fallback('Location off. Move the map and search this area.', 2);
         return;
       }
-      if (perm == LocationPermission.denied) {
-        setState(() { _locating = false; _error = 'Location permission denied.'; _locFix = 2; });
-        return;
-      }
-      Position? pos;
       try {
-        pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            timeLimit: Duration(seconds: 10),
-          ),
-        );
-      } catch (_) {
-        pos = await Geolocator.getLastKnownPosition();
+        final last = await Geolocator.getLastKnownPosition().timeout(const Duration(milliseconds: 450));
+        if (!current()) return;
+        if (last != null && DateTime.now().difference(last.timestamp).abs() < const Duration(minutes: 15)) {
+          showArea(LatLng(last.latitude, last.longitude));
+        }
+      } catch (_) { /* A fresh fix is still available. */ }
+      if (!current()) return;
+      final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 5)));
+      if (!current()) return;
+      setState(() {
+        _lat = pos.latitude;
+        _lng = pos.longitude;
+        _locating = false;
+        _computeDistances(_places);
+      });
+      final previous = loaded;
+      if (previous == null || Geolocator.distanceBetween(previous.latitude, previous.longitude, pos.latitude, pos.longitude) > 500) {
+        showArea(LatLng(pos.latitude, pos.longitude));
       }
-      if (pos != null) {
-        setState(() { _lat = pos!.latitude; _lng = pos.longitude; _locating = false; });
-        await Future.delayed(const Duration(milliseconds: 250));
-        _flyTo(LatLng(pos.latitude, pos.longitude), 14.2);
-      } else {
-        setState(() { _locating = false; _error = 'Could not get your exact location — showing Addis Ababa.'; });
-      }
-      _loadCategory(_activeCategory);
     } catch (_) {
-      if (mounted) setState(() { _locating = false; _error = 'Could not get your location.'; });
-      _loadCategory(_activeCategory);
+      fallback(loaded == null ? 'GPS unavailable. Search the visible area.' : 'Showing your last known area.', 0);
     }
   }
 
   // ── Networking (FREE: OpenStreetMap — no key, no billing) ──
-  Future<String?> _httpGet(String url) async {
-    try {
-      final client = HttpClient();
-      client.connectionTimeout = const Duration(seconds: 15);
-      final req = await client.getUrl(Uri.parse(url));
-      req.headers.set(HttpHeaders.userAgentHeader, 'YenefsAbat/1.0 (EOTC app; bekielias23@gmail.com)');
-      final resp = await req.close();
-      final body = await resp.transform(const Utf8Decoder()).join();
-      client.close();
-      return body;
-    } catch (_) {
-      return null;
-    }
-  }
+  Future<String?> _httpGet(String url) => _requestBody(url);
 
-  Future<String?> _httpPost(String url, String data) async {
+  Future<String?> _requestBody(String url, {String? data}) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    Future<String?> read() async {
+      final req = await client.openUrl(data == null ? 'GET' : 'POST', Uri.parse(url));
+      req.headers.set(HttpHeaders.userAgentHeader, 'YenefsAbat/1.1 (https://github.com/Bereket18x2/Yenefs-Abat)');
+      if (data != null) {
+        req.headers.contentType = ContentType('application', 'x-www-form-urlencoded', charset: 'utf-8');
+        req.write(data);
+      }
+      final response = await req.close();
+      if (response.statusCode != 200) return null;
+      return response.transform(utf8.decoder).join();
+    }
     try {
-      final client = HttpClient();
-      client.connectionTimeout = const Duration(seconds: 25);
-      final req = await client.postUrl(Uri.parse(url));
-      req.headers.set(HttpHeaders.userAgentHeader, 'YenefsAbat/1.0 (EOTC app; bekielias23@gmail.com)');
-      req.headers.contentType = ContentType('application', 'x-www-form-urlencoded', charset: 'utf-8');
-      req.write(data);
-      final resp = await req.close();
-      final body = await resp.transform(const Utf8Decoder()).join();
-      client.close();
-      return body;
+      return await read().timeout(const Duration(seconds: 10));
     } catch (_) {
       return null;
+    } finally {
+      client.close(force: true);
     }
   }
 
@@ -230,14 +245,32 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
   // Nearby churches via Overpass (OpenStreetMap) — races two servers for speed
   Future<String?> _overpassFetch(String q) async {
     final data = 'data=${Uri.encodeComponent(q)}';
-    final results = await Future.wait([
-      _httpPost('https://overpass.kumi.systems/api/interpreter', data),
-      _httpPost('https://overpass-api.de/api/interpreter', data),
-    ].map((f) => f.timeout(const Duration(seconds: 18), onTimeout: () => null)));
-    for (final r in results) {
-      if (r != null && r.trimLeft().startsWith('{')) return r;
+    final result = Completer<String?>();
+    var remaining = 2;
+    Future<void> fetch(String host) async {
+      final body = await _requestBody('https://$host/api/interpreter', data: data);
+      if (result.isCompleted) return;
+      try {
+        if (body != null) {
+          final decoded = jsonDecode(body);
+          if (decoded is Map && decoded['elements'] is List && decoded['remark'] == null) {
+            result.complete(body);
+            return;
+          }
+        }
+      } catch (_) { /* Ignore malformed responses. */ }
+      remaining -= 1;
+      if (remaining == 0) result.complete(null);
     }
-    return null;
+    unawaited(fetch('overpass-api.de'));
+    Future<void>.delayed(const Duration(milliseconds: 1500), () async {
+      if (!result.isCompleted && mounted) {
+        await fetch('overpass.kumi.systems');
+      } else if (!result.isCompleted) {
+        result.complete(null);
+      }
+    });
+    return result.future;
   }
 
   static const List<String> _eotcInclude = [
@@ -254,18 +287,20 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
     'mulu wongel','full gospel','መካነ ኢየሱስ','ቃለ ህይወት','ሙሉ ወንጌል','ካቶሊክ','ፕሮቴስታንት','ጴንጤ','መስጊድ','mosque'
   ];
 
-  Future<void> _loadCategory(String id) async {
-    final lat = _lat ?? _addis.latitude, lng = _lng ?? _addis.longitude;
+  Future<void> _loadCategory(String id, {LatLng? at}) async {
+    final token = ++_request;
+    final area = at ?? _map.camera.center;
+    final lat = area.latitude, lng = area.longitude;
     setState(() { _busy = true; _activeCategory = id; _sel = null; });
     // Single fast query — all christian places of worship; EOTC filtering happens locally
     final q = '[out:json][timeout:15];'
-        'nwr["amenity"="place_of_worship"](around:11000,$lat,$lng);'
-        'out center 200;';
+        'nwr["amenity"="place_of_worship"]["religion"!~"^(muslim|jewish|buddhist|hindu)$"](around:8000,$lat,$lng);'
+        'out center 500;';
     final body = await _overpassFetch(q);
-    if (!mounted) return;
+    if (!mounted || token != _request) return;
     if (body == null) {
       setState(() => _busy = false);
-      _apiProblem('No internet — could not load churches');
+      _apiProblem('Church search unavailable. Tap Search this area to retry.');
       return;
     }
     try {
@@ -327,13 +362,13 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
 
   // Text search via Nominatim (OpenStreetMap)
   Future<List<Map<String, dynamic>>> _nominatim(String q) async {
-    final lat = _lat ?? _addis.latitude, lng = _lng ?? _addis.longitude;
+    final lat = _map.camera.center.latitude, lng = _map.camera.center.longitude;
     final url = 'https://nominatim.openstreetmap.org/search'
         '?q=${Uri.encodeComponent(q)}'
         '&format=json&limit=8&addressdetails=0&accept-language=am,en'
         '&viewbox=${lng - 0.35},${lat + 0.35},${lng + 0.35},${lat - 0.35}';
     final body = await _httpGet(url);
-    if (body == null) return [];
+    if (body == null) throw const FormatException();
     try {
       final data = jsonDecode(body) as List;
       final list = <Map<String, dynamic>>[];
@@ -360,9 +395,22 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
 
   Future<void> _runSearch(String q) async {
     if (q.trim().isEmpty) return;
+    final now = DateTime.now();
+    if (_lastSearch != null && now.difference(_lastSearch!) < const Duration(seconds: 1)) return;
+    _lastSearch = now;
+    _exploring = true;
+    final token = ++_request;
     setState(() => _busy = true);
-    final list = await _nominatim(q);
-    if (!mounted) return;
+    final List<Map<String, dynamic>> list;
+    try {
+      list = await _nominatim(q);
+    } catch (_) {
+      if (!mounted || token != _request) return;
+      setState(() => _busy = false);
+      _apiProblem('Search unavailable. Check your connection and try again.');
+      return;
+    }
+    if (!mounted || token != _request) return;
     setState(() {
       _busy = false;
       _suggestions = [];
@@ -371,6 +419,7 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
     });
     _searchFocus.unfocus();
     await _saveRecent(q);
+    if (!mounted || token != _request) return;
     if (list.isNotEmpty) {
       final first = list.first;
       _flyTo(LatLng(first['lat'] as double, first['lng'] as double), 15.0);
@@ -381,13 +430,17 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
   }
 
   void _onSearchChanged(String q) {
-    _debounce?.cancel();
-    if (q.trim().length < 2) { setState(() => _suggestions = []); return; }
-    _debounce = Timer(const Duration(milliseconds: 650), () async {
-      final list = await _nominatim(q);
-      if (!mounted) return;
-      setState(() => _suggestions = list.take(6).toList());
-    });
+    _exploring = true;
+    final term = q.trim().toLowerCase();
+    final local = <String,Map<String,dynamic>>{};
+    if (term.isNotEmpty) {
+      for (final p in [..._favorites, ..._places]) {
+        if ('${p['name']} ${p['sub']}'.toLowerCase().contains(term)) {
+          local[p['place_id'].toString()] = p;
+        }
+      }
+    }
+    setState(() => _suggestions = local.values.take(6).toList());
   }
 
   // ── Camera ──
@@ -396,12 +449,14 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
     final latT = Tween<double>(begin: cam.center.latitude, end: dest.latitude);
     final lngT = Tween<double>(begin: cam.center.longitude, end: dest.longitude);
     final zT = Tween<double>(begin: cam.zoom, end: destZoom);
-    final ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
+    _flight?.dispose();
+    final ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 350));
+    _flight = ctrl;
     final anim = CurvedAnimation(parent: ctrl, curve: Curves.easeInOutCubic);
     ctrl.addListener(() {
       _map.move(LatLng(latT.evaluate(anim), lngT.evaluate(anim)), zT.evaluate(anim));
     });
-    anim.addStatusListener((s) { if (s == AnimationStatus.completed) ctrl.dispose(); });
+
     ctrl.forward();
   }
 
@@ -416,6 +471,9 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
   }
 
   void _selectPlace(Map<String, dynamic> p) {
+    _exploring = true;
+    ++_request;
+    _busy = false;
     if (_sel != null && _sel!['place_id'] != p['place_id']) _clearRoute();
     setState(() => _sel = p);
     maybeUnlockAchievement(context, 'found_church', widget.isDark);
@@ -675,6 +733,7 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
               maxZoom: 19,
               interactionOptions: const InteractionOptions(flags: InteractiveFlag.all),
               onTap: (_, _) { _clearRoute(); setState(() { _sel = null; _searchOpen = false; }); _searchFocus.unfocus(); },
+              onPositionChanged: (_, gesture) { if (gesture) { _exploring = true; _flight?.stop(); } },
               onMapEvent: (e) {
                 final cam = _map.camera;
                 final r = cam.rotation, z = cam.zoom;
@@ -875,7 +934,12 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: GestureDetector(
-                        onTap: () => _loadCategory(c['id']!),
+                        onTap: () {
+                          _exploring = true;
+                          _searchFocus.unfocus();
+                          setState(() { _searchOpen = false; _error = ''; });
+                          _loadCategory(c['id']!);
+                        },
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 220),
                           padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -888,9 +952,9 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
                           child: Row(children: [
                             Text(c['emoji']!, style: const TextStyle(fontSize: 14)),
                             const SizedBox(width: 6),
-                            Text(c['label']!, style: TextStyle(
+                            Text('Search this area', style: TextStyle(
                               fontSize: 12.5, fontWeight: FontWeight.w700,
-                              color: active ? Colors.white : onGlass,
+                              color: active ? const Color(0xFF301D12) : onGlass,
                             )),
                           ]),
                         ),
@@ -1097,7 +1161,7 @@ class _PriestScreenState extends State<PriestScreen> with TickerProviderStateMix
           ),
 
         // ── Locating pill (non-blocking) ──
-        if (_locating)
+        if (_locating && !_searchOpen)
           Positioned(
             top: MediaQuery.of(context).padding.top + 160,
             left: 0, right: 0,

@@ -260,6 +260,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               padding: const EdgeInsets.only(bottom: 96), // clear the floating angel
               children: [
                 _topBar(c),
+                _pad(_senayEntry(c), top: 12),
                 _feastBanner(c),
                 _pad(TodayCard(isDark: widget.isDark, now: now), top: 12),
                 _label('PRAYER TIMES · የጸሎት ሰዓት', c),
@@ -363,6 +364,39 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           ),
         ),
       ]),
+    );
+  }
+
+  Widget _senayEntry(AppColors c) {
+    const gold = Color(0xFFFFDF96);
+    final radius = BorderRadius.circular(18);
+    return Material(
+      color: const Color(0xFF571C32),
+      borderRadius: radius,
+      clipBehavior: Clip.antiAlias,
+      child: Ink(
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          border: Border.all(color: c.gold.withAlpha(160)),
+          gradient: const LinearGradient(colors: [Color(0xFF481629), Color(0xFF792D46)]),
+        ),
+        child: InkWell(
+          onTap: () => _push(AiAssistantScreen(isDark: widget.isDark)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(children: [
+              const CircleAvatar(radius: 21, backgroundColor: Color(0x26FFDF96),
+                child: Icon(Icons.forum_outlined, color: gold, size: 23)),
+              const SizedBox(width: 12),
+              const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Senay  ·  ሠናይ', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18)),
+                Text('AI faith assistant', style: TextStyle(color: gold, fontSize: 13)),
+              ])),
+              const Icon(Icons.arrow_forward_rounded, color: gold),
+            ]),
+          ),
+        ),
+      ),
     );
   }
 
