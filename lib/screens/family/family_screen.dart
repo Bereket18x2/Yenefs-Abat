@@ -76,7 +76,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
   String _firestoreErrorMessage(Object e, {required String action}) {
     if (e is BackendApiFailure) {
       if (e.status == 429) return 'Too many attempts. Try again later.';
-      if (e.status == 404) return 'Family or invite unavailable.';
+      if (e.status == 404) return action == 'join' ? 'That invite code is invalid, expired or turned off. Ask the family manager for a new code.' : 'Family unavailable.';
       if (e.status == 409) return 'Check your current family before trying again.';
     }
     if (e is FirebaseException) {
@@ -227,6 +227,15 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
   List<FamilyMember> _members = [];
   bool _loadingMembers = true;
   final _requestCtrl = TextEditingController();
+  String _inviteCode = '';
+  DateTime? _inviteExpiresAt; // known only after a rotation in this session
+  bool _inviteBusy = false;
+  bool _sharingBusy = false;
+
+  String? get _myUid => FirebaseAuth.instance.currentUser?.uid;
+  /// The first UID in the ordered member list manages invitations.
+  bool get _isManager => _group != null && _group!.memberUids.isNotEmpty && _group!.memberUids.first == _myUid;
+  bool get _iShare => _members.any((m) => m.uid == _myUid && m.sharesActivity);
 
   @override
   void initState() { super.initState(); _loadGroup(); }
@@ -242,19 +251,108 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
       if (!doc.exists) throw StateError('Family unavailable');
       final group = FamilyGroup.fromDoc(doc);
       final result = await callBackendFunction('family', {'action': 'members', 'familyId': group.id});
-      final members = (result['members'] as List).map((j) => FamilyMember(
-        uid: j['uid'] as String, name: j['name'] as String? ?? 'Member',
-        streak: j['currentStreak'] as int? ?? 0, prayedToday: j['lastCheckInDate'] == _todayKey,
-      )).toList();
-      if (mounted) setState(() { _group = group; _members = members; _loadingMembers = false; });
+      // Only opted-in members carry currentStreak/lastCheckInDate; anyone
+      // else (including legacy profiles) is rendered as private.
+      final members = (result['members'] as List).map((raw) {
+        final j = Map<String, dynamic>.from(raw as Map);
+        final shares = j.containsKey('currentStreak') || j.containsKey('lastCheckInDate');
+        return FamilyMember(
+          uid: j['uid'] as String, name: (j['name'] as String?)?.trim().isNotEmpty == true ? j['name'] as String : 'Member',
+          streak: shares ? (j['currentStreak'] as num? ?? 0).toInt() : 0,
+          prayedToday: shares && j['lastCheckInDate'] == _todayKey,
+          sharesActivity: shares,
+        );
+      }).toList();
+      if (mounted) setState(() { _group = group; _members = members; _inviteCode = group.inviteCode; _loadingMembers = false; });
     } catch (_) {
       if (mounted) setState(() => _loadingMembers = false);
     }
   }
 
+  String _familyError(Object e) {
+    if (e is BackendApiFailure) {
+      if (e.status == 403) return 'Only the family manager can change invitations.';
+      if (e.status == 429) return 'Too many attempts. Try again in a minute.';
+      if (e.status == 401) return 'Please sign in again and retry.';
+    }
+    return 'Could not update the family. Check your connection and try again.';
+  }
+
+  void _toast(String msg) {
+    final c = AppColors(widget.isDark);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: c.card, content: Text(msg, style: TextStyle(color: c.text))));
+  }
+
+  Future<void> _setSharing(bool share) async {
+    if (_group == null || _sharingBusy) return;
+    setState(() => _sharingBusy = true);
+    try {
+      await callBackendFunction('family', {'action': 'setSharing', 'familyId': _group!.id, 'shareActivity': share});
+      await _loadGroup();
+    } catch (e) {
+      if (mounted) _toast(_familyError(e));
+    } finally {
+      if (mounted) setState(() => _sharingBusy = false);
+    }
+  }
+
+  Future<void> _rotateInvite() async {
+    if (_group == null || _inviteBusy) return;
+    setState(() => _inviteBusy = true);
+    try {
+      final r = await callBackendFunction('family', {'action': 'rotateInvite', 'familyId': _group!.id});
+      final ms = r['expiresAt'];
+      if (mounted) {
+        setState(() {
+          _inviteCode = (r['inviteCode'] as String?) ?? '';
+          _inviteExpiresAt = ms is num ? DateTime.fromMillisecondsSinceEpoch(ms.toInt()) : null;
+        });
+      }
+    } catch (e) {
+      // A retry may already have rotated on the server: refresh the code.
+      if (mounted) { _toast(_familyError(e)); await _loadGroup(); }
+    } finally {
+      if (mounted) setState(() => _inviteBusy = false);
+    }
+  }
+
+  Future<void> _revokeInvite() async {
+    if (_group == null || _inviteBusy) return;
+    final ok = await showConfirmDialog(context,
+      isDark: widget.isDark,
+      title: 'Turn off invitations?',
+      message: 'The current code will stop working. Existing members stay in the family. You can create a new code later.',
+      confirmLabel: 'Turn off',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    setState(() => _inviteBusy = true);
+    try {
+      await callBackendFunction('family', {'action': 'revokeInvite', 'familyId': _group!.id});
+      if (mounted) setState(() { _inviteCode = ''; _inviteExpiresAt = null; });
+    } catch (e) {
+      if (mounted) { _toast(_familyError(e)); await _loadGroup(); }
+    } finally {
+      if (mounted) setState(() => _inviteBusy = false);
+    }
+  }
+
+  String _formatExpiry(DateTime t) {
+    final hh = t.hour.toString().padLeft(2, '0'), mm = t.minute.toString().padLeft(2, '0');
+    return '${englishMonthsShort[t.month - 1]} ${t.day}, $hh:$mm';
+  }
+
   Future<void> _leaveFamily() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || _group == null) return;
+    final ok = await showConfirmDialog(context,
+      isDark: widget.isDark,
+      title: 'Leave this family?',
+      message: 'You will stop seeing its members and prayer requests. Prayer requests you already posted stay visible to the family.',
+      confirmLabel: 'Leave',
+      destructive: true,
+    );
+    if (!ok) return;
     final db = FirebaseFirestore.instance;
     final batch = db.batch();
     batch.update(db.collection('families').doc(_group!.id), {'memberUids': FieldValue.arrayRemove([uid])});
@@ -295,6 +393,9 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Center(child: Container(width: 38, height: 4, margin: const EdgeInsets.only(bottom: 16), decoration: BoxDecoration(color: c.border, borderRadius: BorderRadius.circular(2)))),
             Text('New Prayer Request', style: TextStyle(color: c.text, fontWeight: FontWeight.w700, fontSize: 15)),
+            const SizedBox(height: 4),
+            Text('Your name and this request will be visible to every member of this family.',
+                style: TextStyle(color: c.muted, fontSize: 12, height: 1.4)),
             const SizedBox(height: 12),
             TextField(
               controller: _requestCtrl, maxLength: 1000, maxLines: 3, style: TextStyle(color: c.text),
@@ -321,6 +422,83 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
     );
   }
 
+  Widget _inviteCard(AppColors c) {
+    final hasCode = _inviteCode.isNotEmpty;
+    return SectionCard(
+      isDark: widget.isDark,
+      highlight: true,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text(_group!.name, style: TextStyle(color: c.text, fontWeight: FontWeight.w800, fontSize: 17))),
+          if (hasCode)
+            IconButton(
+              tooltip: 'Share invite code',
+              onPressed: () => Share.share('Join our family on Yenefs Abat with invite code $_inviteCode'
+                  '${_inviteExpiresAt != null ? ' (valid until ${_formatExpiry(_inviteExpiresAt!)})' : ''}.'),
+              icon: Icon(Icons.share_outlined, color: c.goldText),
+            ),
+        ]),
+        const SizedBox(height: 6),
+        if (hasCode) ...[
+          Text('Invite code', style: TextStyle(color: c.muted, fontSize: 12)),
+          SelectableText(_inviteCode, style: TextStyle(color: c.text, fontSize: 20, letterSpacing: 3, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(
+            _inviteExpiresAt != null
+                ? 'Valid until ${_formatExpiry(_inviteExpiresAt!)} · anyone with this code can join until then.'
+                : 'Codes are valid for 24 hours after they are created. Anyone with the code can join until it expires or is turned off.',
+            style: TextStyle(color: c.muted, fontSize: 12, height: 1.4),
+          ),
+        ] else
+          Text(_isManager ? 'Invitations are off. Create a code to invite someone.' : 'Invitations are off. Ask the family manager for a new code.',
+              style: TextStyle(color: c.muted, fontSize: 12.5, height: 1.4)),
+        if (_isManager) ...[
+          if (hasCode && _inviteExpiresAt == null) ...[
+            const SizedBox(height: 6),
+            Text('If this code no longer works (older codes have no expiry), create a new one.',
+                style: TextStyle(color: c.goldText, fontSize: 12, height: 1.4)),
+          ],
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(
+              onPressed: _inviteBusy ? null : _rotateInvite,
+              icon: _inviteBusy
+                  ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.gold))
+                  : const Icon(Icons.autorenew_rounded, size: 18),
+              label: Text(hasCode ? 'New code' : 'Create code'),
+            )),
+            if (hasCode) ...[
+              const SizedBox(width: 10),
+              Expanded(child: OutlinedButton.icon(
+                onPressed: _inviteBusy ? null : _revokeInvite,
+                icon: Icon(Icons.link_off_rounded, size: 18, color: c.red),
+                label: Text('Turn off', style: TextStyle(color: c.red)),
+                style: OutlinedButton.styleFrom(side: BorderSide(color: c.red.withAlpha(140))),
+              )),
+            ],
+          ]),
+        ],
+      ]),
+    );
+  }
+
+  Widget _sharingCard(AppColors c) => SectionCard(
+    isDark: widget.isDark,
+    padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+    child: Row(children: [
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Share my streak with this family', style: TextStyle(color: c.text, fontWeight: FontWeight.w700, fontSize: 14)),
+        const SizedBox(height: 2),
+        Text('Off by default. When on, members see your streak and whether you prayed today. Turning it off stops sharing, but can\'t undo what others already saw.',
+            style: TextStyle(color: c.muted, fontSize: 12, height: 1.4)),
+      ])),
+      const SizedBox(width: 8),
+      _sharingBusy
+          ? Padding(padding: const EdgeInsets.all(12), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: c.gold)))
+          : Switch(value: _iShare, onChanged: _setSharing),
+    ]),
+  );
+
   @override
   Widget build(BuildContext context) {
     final c = AppColors(widget.isDark);
@@ -335,22 +513,9 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFFE3C878), Color(0xFFC9A84C), Color(0xFFA98937)]), borderRadius: BorderRadius.circular(16)),
-            child: Row(children: [
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_group!.name, style: TextStyle(color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w800, fontSize: 16)),
-                const SizedBox(height: 4),
-                Text('Invite code: ${_group!.inviteCode}',
-                    style: TextStyle(color: (AppColors(widget.isDark).onGold).withAlpha(220), fontSize: 13, letterSpacing: 1.5, fontWeight: FontWeight.w600)),
-              ])),
-              GestureDetector(
-                onTap: () => Share.share('Join our family on Yenefs Abat! Use invite code: ${_group!.inviteCode}'),
-                child: Icon(Icons.share, color: AppColors(widget.isDark).onGold),
-              ),
-            ]),
-          ),
+          _inviteCard(c),
+          const SizedBox(height: 14),
+          _sharingCard(c),
           const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.all(14),
@@ -378,10 +543,22 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
                     CircleAvatar(radius: 18, backgroundColor: c.goldBg, child: Text(m.name.isNotEmpty ? m.name[0].toUpperCase() : '?', style: TextStyle(color: c.goldText, fontWeight: FontWeight.w700))),
                     const SizedBox(width: 12),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(m.name, style: TextStyle(color: c.text, fontWeight: FontWeight.w700, fontSize: 14)),
-                      Text('🔥 ${m.streak} day streak', style: TextStyle(color: c.muted, fontSize: 12)),
+                      Text(m.uid == _myUid ? '${m.name} (you)' : m.name, style: TextStyle(color: c.text, fontWeight: FontWeight.w700, fontSize: 14)),
+                      if (m.sharesActivity)
+                        Text('🔥 ${m.streak} day streak', style: TextStyle(color: c.muted, fontSize: 12))
+                      else
+                        Row(children: [
+                          Icon(Icons.lock_outline_rounded, size: 13, color: c.muted),
+                          const SizedBox(width: 4),
+                          Text('Activity private · የግል', style: TextStyle(color: c.muted, fontSize: 12)),
+                        ]),
                     ])),
-                    if (m.prayedToday)
+                    if (m.uid == _group!.memberUids.first)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Tooltip(message: 'Manages invitations', child: Icon(Icons.vpn_key_outlined, size: 16, color: c.goldText)),
+                      ),
+                    if (m.sharesActivity && m.prayedToday)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(color: c.green.withAlpha(30), borderRadius: BorderRadius.circular(10)),

@@ -37,7 +37,11 @@ class FamilyMember {
   final String name;
   final int streak;
   final bool prayedToday;
-  const FamilyMember({required this.uid, required this.name, required this.streak, required this.prayedToday});
+  /// False unless the member opted in to share activity with this family.
+  /// When false, [streak]/[prayedToday] carry no information and the UI
+  /// shows the member's activity as private (Phase 1.1 contract).
+  final bool sharesActivity;
+  const FamilyMember({required this.uid, required this.name, required this.streak, required this.prayedToday, this.sharesActivity = false});
 }
 
 class PrayerRequest {
