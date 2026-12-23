@@ -1,0 +1,42 @@
+name: iOS readiness
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ios-readiness.yml'
+      - 'ios/**'
+      - 'lib/**'
+      - 'assets/**'
+      - 'fonts/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator-build:
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.1'
+          channel: stable
+      - name: Report toolchain
+        run: |
+          xcodebuild -version
+          flutter --version
+          pod --version
+      - name: Resolve locked Flutter dependencies
+        run: flutter pub get --enforce-lockfile
+      - name: Compile unsigned iOS simulator app
+        run: flutter build ios --simulator --debug --no-codesign --no-pub
+      - name: Compile unsigned physical iPhone release app
+        run: flutter build ios --release --no-codesign --no-pub
+      - name: Verify iPhone build architecture
+        run: |
+          xcrun lipo -archs build/ios/iphoneos/Runner.app/Runner
+          xcrun lipo build/ios/iphoneos/Runner.app/Runner -verify_arch arm64
