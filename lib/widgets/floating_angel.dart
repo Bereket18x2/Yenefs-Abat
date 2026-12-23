@@ -151,6 +151,11 @@ class _CircleRevealClipper extends CustomClipper<ui.Path> {
   bool shouldReclip(covariant _CircleRevealClipper old) => old.fraction != fraction;
 }
 
+/// True while the user is scrolling the current tab: the angel steps aside
+/// so it never sits on top of whatever the user is reaching for. Driven by
+/// MainScreen's scroll listener.
+final ValueNotifier<bool> angelSuppressedNotifier = ValueNotifier<bool>(false);
+
 class FloatingAngelOverlay extends StatefulWidget {
   final bool isDark;
   const FloatingAngelOverlay({super.key, required this.isDark});
@@ -159,9 +164,13 @@ class FloatingAngelOverlay extends StatefulWidget {
 }
 
 class _FloatingAngelOverlayState extends State<FloatingAngelOverlay> with SingleTickerProviderStateMixin {
-  static const double _size = 78;
+  static const double _size = 64;
+  /// Fraction of the angel kept on screen while docked at an edge.
+  static const double _visible = 0.62;
   late final AnimationController _floatController;
-  Offset? _position;
+  bool _onRight = true;
+  double? _y; // top offset while docked
+  Offset? _dragPosition; // free position while dragging
   Offset _dragStart = Offset.zero;
   Offset _positionAtDragStart = Offset.zero;
   bool _dragging = false;
@@ -180,6 +189,7 @@ class _FloatingAngelOverlayState extends State<FloatingAngelOverlay> with Single
   void initState() {
     super.initState();
     _floatController = AnimationController(vsync: this, duration: const Duration(seconds: 4))..repeat();
+    angelSuppressedNotifier.addListener(_onSuppressedChanged);
     _scheduleBlessing();
   }
 
@@ -199,6 +209,7 @@ class _FloatingAngelOverlayState extends State<FloatingAngelOverlay> with Single
 
   @override
   void dispose() {
+    angelSuppressedNotifier.removeListener(_onSuppressedChanged);
     _floatController.dispose();
     _blessingTimer?.cancel();
     super.dispose();
@@ -224,37 +235,73 @@ class _FloatingAngelOverlayState extends State<FloatingAngelOverlay> with Single
     ));
   }
 
+  void _onSuppressedChanged() { if (mounted) setState(() {}); }
+
+  double _dockedX(Size screen, {required bool hidden}) {
+    if (hidden) return _onRight ? screen.width + 8 : -_size - 8;
+    return _onRight ? screen.width - _size * _visible : -_size * (1 - _visible);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final screenSize = MediaQuery.of(context).size;
-    _position ??= Offset(screenSize.width - _size - 16, screenSize.height - _size - 170);
-    return Positioned(
-      left: _position!.dx, top: _position!.dy,
-      child: GestureDetector(
-        onPanStart: (d) { _dragging = true; _dragStart = d.globalPosition; _positionAtDragStart = _position!; },
-        onPanUpdate: (d) => setState(() {
-          final next = _positionAtDragStart + (d.globalPosition - _dragStart);
-          _position = Offset(
-            next.dx.clamp(4, screenSize.width - _size - 4),
-            next.dy.clamp(40, screenSize.height - _size - 90),
-          );
-        }),
-        onPanEnd: (_) => _dragging = false,
-        onTap: () => _openChat(context),
-        child: AnimatedBuilder(
-          animation: _floatController,
-          builder: (context, child) {
-            final t = _floatController.value;
-            final floatY = math.sin(t * 2 * math.pi) * 6;
-            final haloPhase = (math.sin(t * 2 * math.pi * 1.3) + 1) / 2;
-            return Transform.translate(
-              offset: Offset(0, floatY),
-              child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
-                if (_blessing != null) Positioned(top: -58, child: _blessingBubble(_blessing!)),
-                SizedBox(width: _size, height: _size, child: CustomPaint(painter: AngelPainter(wingPhase: t, haloPhase: haloPhase))),
-              ]),
-            );
-          },
+    final mq = MediaQuery.of(context);
+    final screenSize = mq.size;
+    final minY = mq.padding.top + 8, maxY = screenSize.height - _size - 110; // stay above the tab bar
+    _y = (_y ?? screenSize.height * 0.58).clamp(minY, maxY < minY ? minY : maxY);
+    // Step aside while scrolling or typing, so it never covers what the
+    // user is trying to reach.
+    final hidden = !_dragging && (angelSuppressedNotifier.value || mq.viewInsets.bottom > 0);
+    final left = _dragging ? _dragPosition!.dx : _dockedX(screenSize, hidden: hidden);
+    final top = _dragging ? _dragPosition!.dy : _y!;
+    return AnimatedPositioned(
+      duration: _dragging ? Duration.zero : const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+      left: left, top: top,
+      child: IgnorePointer(
+        ignoring: hidden,
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 200),
+          opacity: hidden ? 0 : 1,
+          child: Semantics(
+            button: true,
+            label: 'Senay, spiritual assistant. Double tap to open. Drag to move to the other side.',
+            child: GestureDetector(
+              onPanStart: (d) => setState(() {
+                _dragging = true;
+                _dragStart = d.globalPosition;
+                _positionAtDragStart = Offset(_dockedX(screenSize, hidden: false), _y!);
+                _dragPosition = _positionAtDragStart;
+              }),
+              onPanUpdate: (d) => setState(() {
+                final next = _positionAtDragStart + (d.globalPosition - _dragStart);
+                _dragPosition = Offset(next.dx.clamp(0, screenSize.width - _size), next.dy.clamp(minY, maxY < minY ? minY : maxY));
+              }),
+              // Snap to the nearest edge, tucked partly off-screen.
+              onPanEnd: (_) => setState(() {
+                _onRight = _dragPosition!.dx + _size / 2 > screenSize.width / 2;
+                _y = _dragPosition!.dy;
+                _dragging = false;
+              }),
+              onTap: () => _openChat(context),
+              child: AnimatedBuilder(
+                animation: _floatController,
+                builder: (context, child) {
+                  final t = _floatController.value;
+                  final floatY = math.sin(t * 2 * math.pi) * 5;
+                  final haloPhase = (math.sin(t * 2 * math.pi * 1.3) + 1) / 2;
+                  return Transform.translate(
+                    offset: Offset(0, floatY),
+                    child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
+                      if (_blessing != null && !_dragging)
+                        Positioned(top: -58, right: _onRight ? _size * (1 - _visible) : null, left: _onRight ? null : _size * (1 - _visible),
+                            child: _blessingBubble(_blessing!)),
+                      SizedBox(width: _size, height: _size, child: CustomPaint(painter: AngelPainter(wingPhase: t, haloPhase: haloPhase))),
+                    ]),
+                  );
+                },
+              ),
+            ),
+          ),
         ),
       ),
     );
