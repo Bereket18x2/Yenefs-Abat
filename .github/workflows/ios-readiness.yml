@@ -1,0 +1,63 @@
+name: iOS readiness
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ios-readiness.yml'
+      - 'ios/**'
+      - 'lib/**'
+      - 'assets/**'
+      - 'fonts/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator-build:
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.1'
+          channel: stable
+      - name: Report toolchain
+        run: |
+          xcodebuild -version
+          flutter --version
+          pod --version
+      - name: Resolve locked Flutter dependencies
+        run: flutter pub get --enforce-lockfile
+      - name: Compile unsigned iOS simulator app
+        run: flutter build ios --simulator --debug --no-codesign --no-pub
+      - name: Compile unsigned physical iPhone release app
+        run: flutter build ios --release --no-codesign --no-pub
+      - name: Verify iPhone build architecture
+        run: |
+          xcrun lipo -archs build/ios/iphoneos/Runner.app/Runner
+          xcrun lipo build/ios/iphoneos/Runner.app/Runner -verify_arch arm64
+      - name: Package unsigned IPA for personal testing
+        if: github.repository == 'Bereket18x2/Yenefs-Abat' && github.head_ref == 'integration/phase-1-1-mobile' && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ios-test/Payload"
+          ditto build/ios/iphoneos/Runner.app "$RUNNER_TEMP/ios-test/Payload/Runner.app"
+          cd "$RUNNER_TEMP/ios-test"
+          ditto -c -k --keepParent --norsrc Payload "$GITHUB_WORKSPACE/Yenefs-Abat.ipa"
+          cd "$GITHUB_WORKSPACE"
+          unzip -tq Yenefs-Abat.ipa
+          unzip -p Yenefs-Abat.ipa Payload/Runner.app/Info.plist | plutil -lint -
+          shasum -a 256 Yenefs-Abat.ipa
+      - name: Save unsigned test package for seven days
+        if: github.repository == 'Bereket18x2/Yenefs-Abat' && github.head_ref == 'integration/phase-1-1-mobile' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yenefs-Abat-unsigned
+          path: Yenefs-Abat.ipa
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
