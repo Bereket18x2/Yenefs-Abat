@@ -39,4 +39,4 @@ jobs:
       - name: Verify iPhone build architecture
         run: |
           xcrun lipo -archs build/ios/iphoneos/Runner.app/Runner
-          xcrun lipo -verify_arch arm64 build/ios/iphoneos/Runner.app/Runner
+          xcrun lipo build/ios/iphoneos/Runner.app/Runner -verify_arch arm64
