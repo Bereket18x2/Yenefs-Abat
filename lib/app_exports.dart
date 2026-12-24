@@ -45,6 +45,7 @@ export 'screens/splash_screen.dart';
 export 'screens/support_us_screen.dart';
 export 'services/account_deletion.dart';
 export 'services/ai_service.dart';
+export 'services/reminder_restore.dart';
 export 'services/streak_sync.dart';
 export 'theme/app_colors.dart';
 export 'theme/app_theme.dart';

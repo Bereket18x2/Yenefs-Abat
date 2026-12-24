@@ -107,7 +107,6 @@ Future<void> schedulePrayerNotification(int id, int hour, int minute, String lab
           sound: RawResourceAndroidNotificationSound('church_bell'),
           playSound: true,
           enableVibration: true,
-          fullScreenIntent: true,
           category: AndroidNotificationCategory.alarm,
           visibility: NotificationVisibility.public,
         );

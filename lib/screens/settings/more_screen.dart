@@ -105,12 +105,10 @@ class _MoreScreenState extends State<MoreScreen> {
           Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const YenefsAbatApp()), (r) => false);
         }
       case ErasureResult.reauthFailed:
-        _deletionMessage('That password did not work, or your sign-in expired. Nothing was deleted. Please try again.');
       case ErasureResult.unconfirmed:
-        setState(() => _deletionUnfinished = true);
-        _deletionMessage("We couldn't confirm the deletion request reached our servers. Check your connection and tap \"Finish deleting account\" to retry — it is safe to retry.");
       case ErasureResult.failed:
-        _deletionMessage('The account could not be deleted right now. Nothing on this phone was removed. Please try again later.');
+        await _checkPendingDeletion();
+        if (mounted) _deletionMessage(AccountDeletionService.messageFor(result));
     }
   }
 
@@ -142,7 +140,12 @@ class _MoreScreenState extends State<MoreScreen> {
     final prefs = await AccountPreferences.load();
     await prefs.setBool('notifications_enabled', val);
     setState(() => _notificationsEnabled = val);
-    if (!val) await notificationsPlugin.cancelAll();
+    if (!val) {
+      await notificationsPlugin.cancelAll();
+    } else {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid != null) await ReminderRestorer.restoreForAccount(uid);
+    }
   }
 
   Future<void> _saveAngelVisible(bool val) async {
@@ -169,6 +172,9 @@ class _MoreScreenState extends State<MoreScreen> {
     if (!ok) return;
     try { await notificationsPlugin.cancelAll(); }
     finally { await FirebaseAuth.instance.signOut(); }
+    // Drop Firestore's on-device cache so the next person on this phone
+    // can't read this account's cached documents offline.
+    await clearFirestoreOfflineCache();
     if (!mounted) return;
     if (widget.onSignedOut != null) {
       widget.onSignedOut!();

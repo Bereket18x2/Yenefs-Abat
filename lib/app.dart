@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -68,13 +69,10 @@ class _YenefsAbatAppState extends State<YenefsAbatApp> with WidgetsBindingObserv
     fontSizeNotifier.value = prefs.getDouble('font_size') ?? 1.0;
     angelVisibleNotifier.value = prefs.getBool('angel_visible') ?? true;
     try {
-      // If a deletion was accepted but the app stopped before local cleanup,
-      // finish it now (erase protected data, cancel reminders, sign out).
-      final erasure = await AccountDeletionService.pending();
-      final signedIn = FirebaseAuth.instance.currentUser;
-      if (erasure != null && erasure.accepted && signedIn?.uid == erasure.uid) {
-        await AccountDeletionService.finishLocalCleanup(erasure.uid);
-      }
+      // Reconcile any deletion started on this phone: a reserved receipt the
+      // server knows (lost response) or an accepted one whose local cleanup
+      // never finished is cleaned up now, even if signed out.
+      await AccountDeletionService.reconcile();
       final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
         // Reload to get latest emailVerified status
@@ -113,6 +111,8 @@ class _YenefsAbatAppState extends State<YenefsAbatApp> with WidgetsBindingObserv
 
   void _onProfileSaved(UserProfile p) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
+    // Logout cancelled every reminder: bring this account's back.
+    if (uid != null) unawaited(ReminderRestorer.restoreForAccount(uid));
     final showTour = uid != null && await _tourNotSeenBy(uid);
     setState(() { _profile = p; _needsLogin = false; _showOnboarding = showTour; });
   }

@@ -83,7 +83,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
       if (kDebugMode) debugPrint('Family $action failed — FirebaseException code=${e.code} message=${e.message}');
       switch (e.code) {
         case 'permission-denied':
-          return "Permission denied. Your Firestore security rules may not be published yet — see firestore.rules and run 'firebase deploy --only firestore:rules'.";
+          return 'You do not have access to this family right now. Please check that you are signed in, or ask a family member for a new invite.';
         case 'unavailable':
         case 'network-request-failed':
         case 'deadline-exceeded':
