@@ -70,6 +70,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         penance.addAll((jsonDecode(penanceRaw) as List).map((e) => PenanceItem.fromJson(Map<String, dynamic>.from(e as Map))));
       } catch (_) { /* Malformed local data: show the empty state rather than crash Home. */ }
     }
+    // Stop reminders for penance whose date range has ended.
+    unawaited(pruneEndedPenanceReminders(penance));
     // One-time: penance reminders scheduled by older versions carried the
     // penance name in a public notification. Re-schedule them with the
     // private, generic wording.
@@ -142,7 +144,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     await prefs.setString(key, time);
     if (time.isNotEmpty) {
       if (mounted) await maybeUnlockAchievement(context, 'first_prayer', widget.isDark);
-      if (mounted) await ensureRemindersAllowed(context);
+      if (!mounted || !await ensureRemindersAllowed(context)) return;
       final parts = time.split(':');
       await schedulePrayerNotification(notifId, int.parse(parts[0]), int.parse(parts[1]), label);
     } else {

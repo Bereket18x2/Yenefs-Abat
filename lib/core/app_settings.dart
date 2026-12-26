@@ -5,7 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// (Per-account data goes through AccountPreferences instead.)
 
 final ValueNotifier<double> fontSizeNotifier = ValueNotifier<double>(1.0);
-final ValueNotifier<bool> angelVisibleNotifier = ValueNotifier<bool>(true);
 
 /// Light / dark / follow-the-system. Persisted under 'theme_mode'.
 final ValueNotifier<ThemeMode> themeModeNotifier = ValueNotifier<ThemeMode>(ThemeMode.system);
@@ -25,7 +24,6 @@ ThemeMode _parseThemeMode(String? v) {
 Future<void> loadAppSettings() async {
   final prefs = await SharedPreferences.getInstance();
   fontSizeNotifier.value = prefs.getDouble('font_size') ?? 1.0;
-  angelVisibleNotifier.value = prefs.getBool('angel_visible') ?? true;
   themeModeNotifier.value = _parseThemeMode(prefs.getString(_themeModeKey));
 }
 

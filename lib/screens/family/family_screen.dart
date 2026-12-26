@@ -21,6 +21,7 @@ class FamilyScreen extends StatefulWidget {
 
 class _FamilyScreenState extends State<FamilyScreen> {
   bool _loading = true;
+  String? _loadError;
   String? _familyId;
   final _nameCtrl = TextEditingController();
   final _codeCtrl = TextEditingController();
@@ -30,13 +31,14 @@ class _FamilyScreenState extends State<FamilyScreen> {
   void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
+    setState(() { _loading = true; _loadError = null; });
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) { setState(() => _loading = false); return; }
     try {
       final doc = await FirebaseFirestore.instance.collection('users').doc(uid).get();
-      setState(() { _familyId = doc.data()?['familyId'] as String?; _loading = false; });
-    } catch (_) {
-      setState(() => _loading = false);
+      if (mounted) setState(() { _familyId = doc.data()?['familyId'] as String?; _loading = false; });
+    } catch (e) {
+      if (mounted) setState(() { _loadError = _firestoreErrorMessage(e, action:'load'); _loading = false; });
     }
   }
 
@@ -76,14 +78,17 @@ class _FamilyScreenState extends State<FamilyScreen> {
   String _firestoreErrorMessage(Object e, {required String action}) {
     if (e is BackendApiFailure) {
       if (e.status == 429) return 'Too many attempts. Try again later.';
+      if (e.status == 401) return 'Your session expired. Sign in again.';
+      if (e.status == 403) return e.message == 'Profile required' ? 'Your cloud profile is incomplete. Please finish account setup.' : 'Verify your email and sign in again.';
+      if (e.status == 404 && e.message != 'Invalid invite code') return 'The family service is unavailable on this server. Try again after service is restored.';
       if (e.status == 404) return action == 'join' ? 'That invite code is invalid, expired or turned off. Ask the family manager for a new code.' : 'Family unavailable.';
       if (e.status == 409) return 'Check your current family before trying again.';
     }
     if (e is FirebaseException) {
-      if (kDebugMode) debugPrint('Family $action failed — FirebaseException code=${e.code} message=${e.message}');
+      if (kDebugMode) debugPrint('Family $action failed — FirebaseException code=${e.code} ');
       switch (e.code) {
         case 'permission-denied':
-          return "Permission denied. Your Firestore security rules may not be published yet — see firestore.rules and run 'firebase deploy --only firestore:rules'.";
+          return 'You do not have access to this family right now. Please check that you are signed in, or ask a family member for a new invite.';
         case 'unavailable':
         case 'network-request-failed':
         case 'deadline-exceeded':
@@ -94,7 +99,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
           return 'Could not $action the family (${e.code}). Please try again.';
       }
     }
-    if (kDebugMode) debugPrint('Family $action failed — non-Firebase error: $e');
+    if (kDebugMode) debugPrint('Family $action failed — error type: ${e.runtimeType}');
     return 'Could not $action the family. Please try again.';
   }
 
@@ -124,7 +129,8 @@ class _FamilyScreenState extends State<FamilyScreen> {
         Expanded(
           child: _loading
               ? Center(child: CircularProgressIndicator(color: c.gold))
-              : FirebaseAuth.instance.currentUser == null
+              : _loadError != null ? Center(child: TextButton(onPressed:_load,child:Text('$_loadError Retry')))
+              : FirebaseAuth.instance.currentUser?.emailVerified != true
                   ? _signInPrompt(c)
                   : (_familyId == null
                       ? _noFamilyView(c)
@@ -139,6 +145,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
     child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
       const Text('👨‍👩‍👧‍👦', style: TextStyle(fontSize: 48)),
       const SizedBox(height: 16),
+      TextButton(onPressed: () => YenefsAbatApp.requestSignIn(context, destination: FamilyScreen(isDark: widget.isDark)), child: const Text('Sign in · ይግቡ')),
       Text('Sign in to use Family Mode', style: TextStyle(fontSize: 15, color: c.muted, fontWeight: FontWeight.w600), textAlign: TextAlign.center),
     ]),
   ));
@@ -226,6 +233,7 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
   FamilyGroup? _group;
   List<FamilyMember> _members = [];
   bool _loadingMembers = true;
+  String? _groupError;
   final _requestCtrl = TextEditingController();
   String _inviteCode = '';
   DateTime? _inviteExpiresAt; // known only after a rotation in this session
@@ -264,8 +272,8 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
         );
       }).toList();
       if (mounted) setState(() { _group = group; _members = members; _inviteCode = group.inviteCode; _loadingMembers = false; });
-    } catch (_) {
-      if (mounted) setState(() => _loadingMembers = false);
+    } catch (e) {
+      if (mounted) setState(() { _loadingMembers = false; _groupError = _familyError(e); });
     }
   }
 
@@ -503,7 +511,7 @@ class _FamilyGroupViewState extends State<_FamilyGroupView> {
   Widget build(BuildContext context) {
     final c = AppColors(widget.isDark);
     if (_group == null && !_loadingMembers) {
-      return Center(child: TextButton(onPressed: _loadGroup, child: const Text('Could not load this family. Retry')));
+      return Center(child: TextButton(onPressed: _loadGroup, child: Text('${_groupError ?? 'Could not load family.'} Retry')));
     }
     if (_group == null) return Center(child: CircularProgressIndicator(color: c.gold));
     final feast = nextMajorFeast();
