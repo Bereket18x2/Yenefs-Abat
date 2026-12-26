@@ -18,12 +18,17 @@ class ConfessScreen extends StatefulWidget {
 
 class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProviderStateMixin {
   late TabController _tabCtrl;
+  // Keyed by Sin.number (the entry number in the source list), so saved
+  // checks and notes stay attached to the right sin.
   final Map<int, bool> _checked = {};
   final Map<int, TextEditingController> _notes = {};
   bool _saved = false;
   DateTime? _savedAt;
   // History: list of saved confession snapshots
   List<Map<String, dynamic>> _history = [];
+
+  static String _checkKey(int n) => 'sin_v2_$n';
+  static String _noteKey(int n) => 'sin_v2_note_$n';
 
   @override
   void initState() {
@@ -46,64 +51,103 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
     super.dispose();
   }
 
+  /// Drafts made with the pre-Phase-2 list were saved by list position
+  /// (`sin_<index>`, `sin_note_<index>`). Those positions do not correspond to
+  /// the new list, so rather than guess a mapping, any such draft is kept
+  /// verbatim — with its original names — as a saved confession in History,
+  /// and the old keys are then removed.
+  Future<void> _preserveLegacyDraft(ProtectedStore prefs) async {
+    final legacy = <Map<String, String>>[];
+    var anyKey = false;
+    for (var i = 0; i < legacySins.length; i++) {
+      final checked = prefs.getBool('sin_$i');
+      final note = prefs.getString('sin_note_$i');
+      if (checked != null || note != null) anyKey = true;
+      if (checked == true || (note != null && note.trim().isNotEmpty)) {
+        legacy.add({'amharic': legacySins[i].amharic, 'english': legacySins[i].english, 'note': note ?? ''});
+      }
+    }
+    if (!anyKey) return;
+    if (legacy.isNotEmpty) {
+      final history = jsonDecode(prefs.getString('confession_history') ?? '[]') as List;
+      history.insert(0, {
+        'date': (prefs.getString('confession_saved_at') ?? DateTime.now().toIso8601String()),
+        'sins': legacy,
+        'legacyList': true,
+      });
+      await prefs.setString('confession_history', jsonEncode(history));
+    }
+    // Only after the history write succeeded.
+    for (var i = 0; i < legacySins.length; i++) {
+      await prefs.remove('sin_$i');
+      await prefs.remove('sin_note_$i');
+    }
+  }
+
   Future<void> _loadData() async {
     final prefs = await ProtectedStore.load();
+    await _preserveLegacyDraft(prefs);
     final savedAtStr = prefs.getString('confession_saved_at');
     final historyRaw = prefs.getString('confession_history');
+    if (!mounted) return;
     setState(() {
-      for (int i = 0; i < sins.length; i++) {
-        _checked[i] = prefs.getBool('sin_$i') ?? false;
-        _notes[i] = TextEditingController(text: prefs.getString('sin_note_$i') ?? '');
+      for (final sin in sins) {
+        _checked[sin.number] = prefs.getBool(_checkKey(sin.number)) ?? false;
+        _notes[sin.number] = TextEditingController(text: prefs.getString(_noteKey(sin.number)) ?? '');
       }
       _saved = prefs.getBool('confession_saved') ?? false;
-      if (savedAtStr != null) _savedAt = DateTime.parse(savedAtStr);
+      if (savedAtStr != null) _savedAt = DateTime.tryParse(savedAtStr);
       if (historyRaw != null) {
         _history = List<Map<String, dynamic>>.from(jsonDecode(historyRaw));
       }
     });
   }
 
-  Future<void> _saveCheck(int i, bool val) async {
+  Future<void> _saveCheck(int n, bool val) async {
     final prefs = await ProtectedStore.load();
-    await prefs.setBool('sin_$i', val);
-    setState(() => _checked[i] = val);
+    await prefs.setBool(_checkKey(n), val);
+    setState(() => _checked[n] = val);
   }
 
   // Notes are encrypted through the platform keystore; debounce so we
   // write once per pause in typing instead of on every keystroke.
-  void _saveNote(int i, String val) {
-    _noteTimers[i]?.cancel();
-    _noteTimers[i] = Timer(const Duration(milliseconds: 600), () {
-      _noteTimers.remove(i);
-      _writeNote(i, val);
+  void _saveNote(int n, String val) {
+    _noteTimers[n]?.cancel();
+    _noteTimers[n] = Timer(const Duration(milliseconds: 600), () {
+      _noteTimers.remove(n);
+      _writeNote(n, val);
     });
   }
 
-  Future<void> _writeNote(int i, String val) async {
-    final prefs = await ProtectedStore.load();
-    await prefs.setString('sin_note_$i', val);
+  /// Explicit save from the note's Done button: write now.
+  Future<void> _saveNoteNow(int n) async {
+    _noteTimers.remove(n)?.cancel();
+    await _writeNote(n, _notes[n]?.text ?? '');
   }
+
+  Future<void> _writeNote(int n, String val) async {
+    final prefs = await ProtectedStore.load();
+    await prefs.setString(_noteKey(n), val);
+  }
+
+  Map<String, Object> _snapshotEntry(Sin sin) => {
+    'number': sin.number,
+    'amharic': sin.amharic,
+    'english': sin.english,
+    'note': _notes[sin.number]?.text ?? '',
+  };
 
   Future<void> _saveAll() async {
     final prefs = await ProtectedStore.load();
-    for (int i = 0; i < sins.length; i++) {
-      await prefs.setBool('sin_$i', _checked[i] ?? false);
-      await prefs.setString('sin_note_$i', _notes[i]?.text ?? '');
+    for (final sin in sins) {
+      await prefs.setBool(_checkKey(sin.number), _checked[sin.number] ?? false);
+      await prefs.setString(_noteKey(sin.number), _notes[sin.number]?.text ?? '');
     }
     final now = DateTime.now();
     await prefs.setBool('confession_saved', true);
     await prefs.setString('confession_saved_at', now.toIso8601String());
     // Save snapshot to history
-    final checkedSins = <Map<String, String>>[];
-    for (int i = 0; i < sins.length; i++) {
-      if (_checked[i] == true) {
-        checkedSins.add({
-          'amharic': sins[i].amharic,
-          'english': sins[i].english,
-          'note': _notes[i]?.text ?? '',
-        });
-      }
-    }
+    final checkedSins = [for (final sin in sins) if (_checked[sin.number] == true) _snapshotEntry(sin)];
     if (checkedSins.isNotEmpty) {
       final historyRaw = prefs.getString('confession_history') ?? '[]';
       final history = jsonDecode(historyRaw) as List;
@@ -130,29 +174,25 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
     // Save final snapshot to history before clearing
     final now = DateTime.now();
     final snapshot = <String, dynamic>{
+      'date': now.toIso8601String(),
       'savedAt': now.toIso8601String(),
       'confessedAt': now.toIso8601String(),
-      'sins': List.generate(sins.length, (i) => {
-        'english': sins[i].english,
-        'amharic': sins[i].amharic,
-        'checked': _checked[i] ?? false,
-        'note': _notes[i]?.text ?? '',
-      }),
+      'sins': [for (final sin in sins) {..._snapshotEntry(sin), 'checked': _checked[sin.number] ?? false}],
     };
     _history.insert(0, snapshot);
     await prefs.setString('confession_history', jsonEncode(_history));
 
-    for (int i = 0; i < sins.length; i++) {
-      await prefs.setBool('sin_$i', false);
-      await prefs.setString('sin_note_$i', '');
-      _notes[i]?.clear();
+    for (final sin in sins) {
+      await prefs.setBool(_checkKey(sin.number), false);
+      await prefs.setString(_noteKey(sin.number), '');
+      _notes[sin.number]?.clear();
     }
     await prefs.setBool('confession_saved', false);
     await prefs.remove('confession_saved_at');
     await prefs.setString('last_confession', now.toIso8601String());
     setState(() {
-      for (int i = 0; i < sins.length; i++) {
-        _checked[i] = false;
+      for (final sin in sins) {
+        _checked[sin.number] = false;
       }
       _saved = false; _savedAt = null;
     });
@@ -167,20 +207,33 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
 
   Future<void> _clearAll() async {
     final prefs = await ProtectedStore.load();
-    for (int i = 0; i < sins.length; i++) {
-      await prefs.setBool('sin_$i', false);
-      await prefs.setString('sin_note_$i', '');
-      _notes[i]?.clear();
+    for (final sin in sins) {
+      await prefs.setBool(_checkKey(sin.number), false);
+      await prefs.setString(_noteKey(sin.number), '');
+      _notes[sin.number]?.clear();
     }
     await prefs.setBool('confession_saved', false);
     await prefs.remove('confession_saved_at');
     setState(() {
-      for (int i = 0; i < sins.length; i++) {
-        _checked[i] = false;
+      for (final sin in sins) {
+        _checked[sin.number] = false;
       }
       _saved = false; _savedAt = null;
     });
   }
+
+  Widget _asteriskNote(AppColors c) => Container(
+    margin: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+    decoration: BoxDecoration(color: c.goldBg, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.gold.withAlpha(120), width: 0.7)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(sinsListTitle, style: TextStyle(fontSize: 14, color: c.text, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 6),
+      Text(sinsAsteriskNoteAm, style: TextStyle(fontSize: 12, color: c.text, height: 1.45)),
+      const SizedBox(height: 4),
+      Text(sinsAsteriskNoteEn, style: TextStyle(fontSize: 11.5, color: c.muted, height: 1.4)),
+    ]),
+  );
 
   String _formatDate(DateTime d) {
     const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -210,17 +263,6 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
                   Text('ኑዛዜ ዝግጅት · Prepare your heart', style: TextStyle(fontSize: 12.5, color: c.muted)),
                 ])),
               ]),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(color: c.teal.withAlpha(widget.isDark ? 40 : 22), borderRadius: BorderRadius.circular(12), border: Border.all(color: c.teal.withAlpha(110), width: 0.7)),
-                child: Row(children: [
-                  Icon(Icons.lock_outline_rounded, size: 16, color: c.teal),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text('Private — your list and notes are saved only on this phone, never uploaded.\nበዚህ ስልክ ላይ ብቻ ይቀመጣል።',
-                      style: TextStyle(fontSize: 11.5, height: 1.4, color: c.text))),
-                ]),
-              ),
               const SizedBox(height: 12),
               GestureDetector(
                 onTap: () => Navigator.push(context, MaterialPageRoute(
@@ -330,7 +372,8 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
                     child: Center(child: Row(mainAxisSize: MainAxisSize.min, children: [
                       Icon(Icons.church_outlined, color: AppColors(widget.isDark).onGold, size: 16),
                       const SizedBox(width: 6),
-                      Text('Confessed ✝', style: TextStyle(fontSize: 13, color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w700)),
+                      Flexible(child: Text('Confessed ✝', maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, color: AppColors(widget.isDark).onGold, fontWeight: FontWeight.w700))),
                     ])),
                   ),
                 )),
@@ -341,10 +384,12 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
           Expanded(
             child: ListView.builder(
               padding: const EdgeInsets.all(12),
-              itemCount: sins.length,
+              // Item 0 explains the asterisk, exactly as in the source list.
+              itemCount: sins.length + 1,
               itemBuilder: (context, i) {
-                final sin = sins[i];
-                final isChecked = _checked[i] ?? false;
+                if (i == 0) return _asteriskNote(c);
+                final sin = sins[i - 1];
+                final isChecked = _checked[sin.number] ?? false;
                 return Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   decoration: BoxDecoration(
@@ -356,17 +401,37 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
-                      child: Row(children: [
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        SizedBox(
+                          width: 26,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text('${sin.number}', style: TextStyle(fontSize: 12, color: c.goldText, fontWeight: FontWeight.w700)),
+                          ),
+                        ),
                         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(sin.amharic, style: TextStyle(fontSize: 15, color: c.text, fontWeight: FontWeight.w600)),
+                          Text(sin.indirect ? '${sin.amharic} *' : sin.amharic,
+                              style: TextStyle(fontSize: 15, color: c.text, fontWeight: FontWeight.w600)),
                           const SizedBox(height: 2),
                           Text(sin.english, style: TextStyle(fontSize: 12, color: c.muted)),
+                          const SizedBox(height: 6),
+                          Semantics(
+                            label: 'Bible reference: ${sin.referenceEn}',
+                            child: ExcludeSemantics(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Padding(padding: const EdgeInsets.only(top: 2), child: Icon(Icons.menu_book_outlined, size: 13, color: c.gold)),
+                              const SizedBox(width: 6),
+                              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(sin.referenceAm, style: TextStyle(fontSize: 12, color: c.goldText, height: 1.35)),
+                                Text(sin.referenceEn, style: TextStyle(fontSize: 11.5, color: c.muted, height: 1.35)),
+                              ])),
+                            ])),
+                          ),
                         ])),
                         Transform.scale(
                           scale: 1.2,
                           child: Checkbox(
                             value: isChecked,
-                            onChanged: (v) => _saveCheck(i, v ?? false),
+                            onChanged: (v) => _saveCheck(sin.number, v ?? false),
                             activeColor: c.gold,
                             checkColor: AppColors(widget.isDark).onGold,
                             side: BorderSide(color: c.muted, width: 1.5),
@@ -377,20 +442,12 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
                     ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                      child: TextField(
-                        controller: _notes[i],
-                        onChanged: (v) => _saveNote(i, v),
-                        maxLines: 2,
-                        style: TextStyle(fontSize: 12, color: c.text),
-                        decoration: InputDecoration(
-                          hintText: 'Add personal notes here...',
-                          hintStyle: TextStyle(fontSize: 11, color: c.muted),
-                          filled: true, fillColor: c.bg,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border, width: 0.5)),
-                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border, width: 0.5)),
-                          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.gold, width: 1.5)),
-                        ),
+                      child: SinNoteEditor(
+                        key: ValueKey('note-${sin.number}'),
+                        controller: _notes[sin.number] ?? TextEditingController(),
+                        isDark: widget.isDark,
+                        onChanged: (v) => _saveNote(sin.number, v),
+                        onSave: () => _saveNoteNow(sin.number),
                       ),
                     ),
                   ]),
@@ -401,5 +458,97 @@ class _ConfessScreenState extends State<ConfessScreen> with SingleTickerProvider
         ]),
       ),
     );
+  }
+}
+
+
+/// Personal note for one sin. Return inserts a new line (Amharic and
+/// English notes can span several lines); a clear Done/Save button saves
+/// immediately and closes the keyboard. Typing still autosaves (debounced)
+/// and the screen flushes pending saves when it closes.
+class SinNoteEditor extends StatefulWidget {
+  final TextEditingController controller;
+  final bool isDark;
+  final ValueChanged<String> onChanged;
+  final Future<void> Function() onSave;
+  const SinNoteEditor({super.key, required this.controller, required this.isDark, required this.onChanged, required this.onSave});
+  @override
+  State<SinNoteEditor> createState() => _SinNoteEditorState();
+}
+
+class _SinNoteEditorState extends State<SinNoteEditor> {
+  final FocusNode _focus = FocusNode();
+  bool _justSaved = false;
+  Timer? _savedTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() { if (mounted) setState(() {}); });
+  }
+
+  @override
+  void dispose() {
+    _savedTimer?.cancel();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _done() async {
+    await widget.onSave();
+    if (!mounted) return;
+    _focus.unfocus();
+    setState(() => _justSaved = true);
+    _savedTimer?.cancel();
+    _savedTimer = Timer(const Duration(seconds: 2), () { if (mounted) setState(() => _justSaved = false); });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors(widget.isDark);
+    final editing = _focus.hasFocus;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(
+        controller: widget.controller,
+        focusNode: _focus,
+        onChanged: (v) { widget.onChanged(v); if (_justSaved) setState(() => _justSaved = false); },
+        keyboardType: TextInputType.multiline,
+        textInputAction: TextInputAction.newline,
+        minLines: 2,
+        maxLines: 6,
+        style: TextStyle(fontSize: 13, color: c.text, height: 1.4),
+        decoration: InputDecoration(
+          hintText: 'Add personal notes here... · የግል ማስታወሻ',
+          hintStyle: TextStyle(fontSize: 11.5, color: c.muted),
+          filled: true, fillColor: c.bg,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border, width: 0.5)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border, width: 0.5)),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.gold, width: 1.5)),
+        ),
+      ),
+      if (editing || _justSaved)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(children: [
+            Expanded(child: Text(
+              _justSaved ? '✓ Saved · ተቀምጧል' : 'Return adds a new line',
+              style: TextStyle(fontSize: 11, color: _justSaved ? c.teal : c.muted),
+            )),
+            if (editing)
+              FilledButton.icon(
+                onPressed: _done,
+                icon: Icon(Icons.check_rounded, size: 18, color: c.onPrimary),
+                label: Text('Done · Save', style: TextStyle(color: c.onPrimary, fontWeight: FontWeight.w700, fontSize: 13)),
+                style: FilledButton.styleFrom(
+                  backgroundColor: c.primary,
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+          ]),
+        ),
+    ]);
   }
 }

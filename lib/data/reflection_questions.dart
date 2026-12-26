@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 
 import 'package:yenefs_abat/app_exports.dart';
@@ -174,27 +175,99 @@ const List<SelfScreeningPrompt> selfScreeningPromptPool = [
   SelfScreeningPrompt(textEn: 'What would help you return to this moment of prayer another time?', textAm: 'ወደዚህ የጸሎት ጊዜ ዳግም ለመመለስ የሚረዳዎት ምንድን ነው?'),
 ];
 
+/// One journal entry. Two kinds share the same encrypted list
+/// (`reflection_journal`):
+/// - Focus Mode reflections: [answers] to the session's questions.
+/// - Free writing: an optional [title] and an unrestricted [body] (any
+///   language, multiline), created and edited from the Reflection Journal.
 class ReflectionJournalEntry {
   final DateTime date;
   final int sessionMinutes;
   final int minutesCompleted;
   final List<Map<String, String>> answers; // [{'prompt': ..., 'answer': ...}]
-  const ReflectionJournalEntry({required this.date, required this.sessionMinutes, required this.minutesCompleted, required this.answers});
+  /// Stable identity for editing/deleting. Older entries had none; one is
+  /// assigned (and persisted) the first time the journal is loaded.
+  final String id;
+  final String title;
+  final String body;
+  final DateTime? updatedAt;
+  const ReflectionJournalEntry({
+    required this.date, required this.sessionMinutes, required this.minutesCompleted, required this.answers,
+    this.id = '', this.title = '', this.body = '', this.updatedAt,
+  });
+
+  bool get isFreeWriting => answers.isEmpty;
+
+  ReflectionJournalEntry copyWith({String? id, String? title, String? body, DateTime? updatedAt}) => ReflectionJournalEntry(
+    date: date, sessionMinutes: sessionMinutes, minutesCompleted: minutesCompleted, answers: answers,
+    id: id ?? this.id, title: title ?? this.title, body: body ?? this.body, updatedAt: updatedAt ?? this.updatedAt,
+  );
+
   Map<String, dynamic> toJson() => {
     'date': date.toIso8601String(), 'sessionMinutes': sessionMinutes, 'minutesCompleted': minutesCompleted, 'answers': answers,
+    if (id.isNotEmpty) 'id': id,
+    if (title.isNotEmpty) 'title': title,
+    if (body.isNotEmpty) 'body': body,
+    if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
   };
   factory ReflectionJournalEntry.fromJson(Map<String, dynamic> j) => ReflectionJournalEntry(
     date: DateTime.tryParse(j['date'] ?? '') ?? DateTime.now(),
     sessionMinutes: j['sessionMinutes'] ?? 0,
     minutesCompleted: j['minutesCompleted'] ?? 0,
     answers: (j['answers'] as List? ?? []).map((e) => Map<String, String>.from(e as Map)).toList(),
+    id: j['id'] as String? ?? '',
+    title: j['title'] as String? ?? '',
+    body: j['body'] as String? ?? '',
+    updatedAt: DateTime.tryParse(j['updatedAt'] as String? ?? ''),
   );
 }
 
-Future<void> saveReflectionJournalEntry(ReflectionJournalEntry entry) async {
+String _newJournalId() => '${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 30)}';
+
+/// All entries (oldest first, as stored). Entries saved before ids existed
+/// get one, and the list is re-saved so ids stay stable.
+Future<List<ReflectionJournalEntry>> loadReflectionJournal() async {
   final prefs = await ProtectedStore.load();
   final raw = prefs.getString('reflection_journal');
-  final list = raw != null ? (jsonDecode(raw) as List) : [];
-  list.add(entry.toJson());
-  await prefs.setString('reflection_journal', jsonEncode(list));
+  if (raw == null) return [];
+  var changed = false;
+  final list = <ReflectionJournalEntry>[];
+  for (final e in jsonDecode(raw) as List) {
+    var entry = ReflectionJournalEntry.fromJson(Map<String, dynamic>.from(e as Map));
+    if (entry.id.isEmpty) { entry = entry.copyWith(id: _newJournalId()); changed = true; }
+    list.add(entry);
+  }
+  if (changed) await prefs.setString('reflection_journal', jsonEncode(list.map((e) => e.toJson()).toList()));
+  return list;
+}
+
+Future<void> _storeReflectionJournal(List<ReflectionJournalEntry> list) async {
+  final prefs = await ProtectedStore.load();
+  await prefs.setString('reflection_journal', jsonEncode(list.map((e) => e.toJson()).toList()));
+}
+
+Future<void> saveReflectionJournalEntry(ReflectionJournalEntry entry) async {
+  final list = await loadReflectionJournal();
+  list.add(entry.id.isEmpty ? entry.copyWith(id: _newJournalId()) : entry);
+  await _storeReflectionJournal(list);
+}
+
+/// Creates or replaces (by id) an entry; returns the stored entry.
+Future<ReflectionJournalEntry> upsertReflectionJournalEntry(ReflectionJournalEntry entry) async {
+  final list = await loadReflectionJournal();
+  final stored = entry.id.isEmpty ? entry.copyWith(id: _newJournalId()) : entry;
+  final i = list.indexWhere((e) => e.id == stored.id);
+  if (i >= 0) {
+    list[i] = stored;
+  } else {
+    list.add(stored);
+  }
+  await _storeReflectionJournal(list);
+  return stored;
+}
+
+Future<void> deleteReflectionJournalEntry(String id) async {
+  final list = await loadReflectionJournal();
+  list.removeWhere((e) => e.id == id);
+  await _storeReflectionJournal(list);
 }

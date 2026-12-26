@@ -33,6 +33,8 @@ class _PenanceScreenState extends State<PenanceScreen> {
       // one in PenanceItem.fromJson — persist it now so it's stable from
       // here on, instead of regenerating on every future launch.
       if (hadMissingId) await _saveData();
+      // Repeating reminders can't carry an end date: stop ended ones now.
+      unawaited(pruneEndedPenanceReminders(_items));
     }
   }
 
@@ -48,6 +50,8 @@ class _PenanceScreenState extends State<PenanceScreen> {
     String frequency = 'Daily';
     bool reminderOn = false;
     TimeOfDay reminderTime = const TimeOfDay(hour: 6, minute: 0);
+    DateTime? startDate, endDate;
+    String? scheduleError;
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -114,9 +118,20 @@ class _PenanceScreenState extends State<PenanceScreen> {
                   ),
                 )
               ).toList()),
+              if (frequency != 'Once total') ...[
+                const SizedBox(height: 16),
+                PenanceDateRangeFields(
+                  isDark: widget.isDark,
+                  start: startDate,
+                  end: endDate,
+                  error: scheduleError,
+                  onChanged: (s, e) => setLocal(() { startDate = s; endDate = e; scheduleError = null; }),
+                ),
+              ],
               const SizedBox(height: 16),
               Row(children: [
-                Expanded(child: Text('Daily reminder', style: TextStyle(color: c.muted, fontSize: 12, fontWeight: FontWeight.w600))),
+                Expanded(child: Text(frequency == 'Weekly' && startDate != null ? 'Weekly reminder' : 'Daily reminder',
+                    style: TextStyle(color: c.muted, fontSize: 12, fontWeight: FontWeight.w600))),
                 Switch(value: reminderOn, onChanged: (v) => setLocal(() => reminderOn = v), activeThumbColor: c.gold),
               ]),
               if (reminderOn)
@@ -161,6 +176,14 @@ class _PenanceScreenState extends State<PenanceScreen> {
                 if (selected == null || countCtrl.text.isEmpty) return;
                 final count = int.tryParse(countCtrl.text) ?? 0;
                 if (count <= 0) return;
+                final useDates = frequency != 'Once total';
+                final err = validatePenanceSchedule(
+                  frequency: frequency,
+                  start: useDates ? startDate : null,
+                  end: useDates ? endDate : null,
+                  today: DateTime.now(),
+                );
+                if (err != null) { setLocal(() => scheduleError = err); return; }
                 final newItem = PenanceItem(
                   type: selected!.name, amharic: selected!.amharic,
                   icon: selected!.icon, totalCount: count,
@@ -168,6 +191,8 @@ class _PenanceScreenState extends State<PenanceScreen> {
                   reminderEnabled: reminderOn,
                   reminderHour: reminderOn ? reminderTime.hour : null,
                   reminderMinute: reminderOn ? reminderTime.minute : null,
+                  startDate: useDates ? startDate : null,
+                  endDate: useDates ? endDate : null,
                 );
                 setState(() => _items.add(newItem));
                 _saveData();
@@ -195,11 +220,71 @@ class _PenanceScreenState extends State<PenanceScreen> {
         item.completedCount++;
         if (item.completedCount >= item.totalCount) {
           item.finished = true;
+          // Completed: stop its reminder (previously it kept firing).
+          if (item.reminderEnabled) unawaited(cancelPenanceReminder(item.id));
           _showFinishedDialog(item);
         }
       }
     });
     _saveData();
+  }
+
+  Future<void> _editSchedule(int index) async {
+    final c = AppColors(widget.isDark);
+    final item = _items[index];
+    DateTime? start = item.startDate, end = item.endDate;
+    String? error;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) => AlertDialog(
+        title: Text('Penance dates · ቀናት', style: TextStyle(color: c.text, fontWeight: FontWeight.w700, fontSize: 16)),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${item.type} — ${item.amharic} · ${item.frequency}', style: TextStyle(color: c.muted, fontSize: 13)),
+          const SizedBox(height: 12),
+          PenanceDateRangeFields(
+            isDark: widget.isDark, start: start, end: end, error: error,
+            onChanged: (s, e) => setLocal(() { start = s; end = e; error = null; }),
+          ),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel', style: TextStyle(color: c.muted))),
+          FilledButton(
+            onPressed: () {
+              final err = validatePenanceSchedule(frequency: item.frequency, start: start, end: end, today: DateTime.now(), isNewItem: false);
+              if (err != null) { setLocal(() => error = err); return; }
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      )),
+    );
+    if (saved != true || !mounted) return;
+    setState(() { item.startDate = start; item.endDate = end; });
+    await _saveData();
+    if (item.reminderEnabled) await schedulePenanceReminder(item);
+  }
+
+  String _scheduleSummary(PenanceItem item) {
+    final s = item.startDate!, e = item.endDate!;
+    String g(DateTime d) => '${englishMonthsShort[d.month - 1]} ${d.day}';
+    String et(DateTime d) { final x = EthiopianCalendar.fromGregorian(d); return '${x.monthNameAmharic} ${x.day}'; }
+    final today = DateTime.now();
+    final days = penanceRangeDays(s, e);
+    final String status;
+    switch (item.statusOn(today)) {
+      case PenanceScheduleStatus.notStarted:
+        final wait = penanceRangeDays(today, s) - 1;
+        status = 'Starts in $wait day${wait == 1 ? '' : 's'}';
+      case PenanceScheduleStatus.ended:
+        status = 'Ended · አብቅቷል';
+      case PenanceScheduleStatus.active:
+        final n = penanceRangeDays(s, today);
+        status = item.isWeekly
+            ? 'Week ${((n - 1) ~/ 7) + 1} of ${(days + 6) ~/ 7}'
+            : 'Day $n of $days';
+    }
+    return '${g(s)} – ${g(e)}, ${e.year} · ${et(s)} – ${et(e)}\n$status';
   }
 
   void _showFinishedDialog(PenanceItem item) {
@@ -406,8 +491,12 @@ class _PenanceScreenState extends State<PenanceScreen> {
                               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                 Text(item.type, style: TextStyle(fontSize: 15, color: c.text, fontWeight: FontWeight.w700)),
                                 Text(item.amharic, style: TextStyle(fontSize: 12, color: c.muted)),
+                                if (item.hasSchedule) ...[
+                                  const SizedBox(height: 4),
+                                  Text(_scheduleSummary(item), style: TextStyle(fontSize: 11.5, color: c.goldText, height: 1.35, fontWeight: FontWeight.w600)),
+                                ],
                                 const SizedBox(height: 4),
-                                Row(children: [
+                                Wrap(crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 6, children: [
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                                     decoration: BoxDecoration(color: c.strip, borderRadius: BorderRadius.circular(10)),
@@ -421,6 +510,25 @@ class _PenanceScreenState extends State<PenanceScreen> {
                                       child: Text('✓ Complete', style: TextStyle(fontSize: 11, color: c.green, fontWeight: FontWeight.w700)),
                                     ),
                                   const SizedBox(width: 8),
+                                  if (item.frequency != 'Once total' && !item.finished) ...[
+                                    GestureDetector(
+                                      onTap: () => _editSchedule(i),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: item.hasSchedule ? c.goldBg : c.strip,
+                                          borderRadius: BorderRadius.circular(10),
+                                          border: item.hasSchedule ? Border.all(color: c.gold, width: 0.5) : null,
+                                        ),
+                                        child: Semantics(
+                                          button: true,
+                                          label: item.hasSchedule ? 'Edit penance dates' : 'Set penance dates',
+                                          child: Icon(Icons.date_range_outlined, color: item.hasSchedule ? c.gold : c.muted, size: 12),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
                                   GestureDetector(
                                     onTap: () => _showReminderDialog(i),
                                     child: Container(
@@ -492,5 +600,95 @@ class _PenanceScreenState extends State<PenanceScreen> {
         ]),
       ),
     );
+  }
+}
+
+
+/// Start/end date fields for a Daily/Weekly penance. Each field opens the
+/// Material date picker (calendar, with its built-in switch to typed date
+/// entry) and shows the Ethiopian date underneath, using the app's
+/// Ethiopian calendar conversion.
+class PenanceDateRangeFields extends StatelessWidget {
+  final bool isDark;
+  final DateTime? start;
+  final DateTime? end;
+  final String? error;
+  final void Function(DateTime? start, DateTime? end) onChanged;
+  const PenanceDateRangeFields({super.key, required this.isDark, required this.start, required this.end, required this.onChanged, this.error});
+
+  static String _gregorian(DateTime d) => '${englishWeekdays[d.weekday - 1].substring(0, 3)}, ${englishMonthsShort[d.month - 1]} ${d.day}, ${d.year}';
+  static String _ethiopian(DateTime d) {
+    final e = EthiopianCalendar.fromGregorian(d);
+    return '${e.monthNameAmharic} ${e.day}፣ ${e.year} ዓ.ም.';
+  }
+
+  Future<DateTime?> _pick(BuildContext context, DateTime? current, {DateTime? notBefore}) {
+    final today = penanceDay(DateTime.now());
+    return showDatePicker(
+      context: context,
+      initialDate: current ?? notBefore ?? today,
+      firstDate: DateTime(today.year - 5),
+      lastDate: DateTime(today.year + 6),
+      initialEntryMode: DatePickerEntryMode.calendar, // pencil icon switches to typing
+      helpText: 'Choose a date · ቀን ይምረጡ',
+      fieldHintText: 'mm/dd/yyyy',
+      errorFormatText: 'Enter a valid date',
+      errorInvalidText: 'Date is out of range',
+    );
+  }
+
+  Widget _field(BuildContext context, AppColors c, String label, DateTime? value, VoidCallback onTap) {
+    return Expanded(child: Semantics(
+      button: true,
+      label: '$label date, ${value == null ? 'not set' : _gregorian(value)}',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          decoration: BoxDecoration(color: c.bg, borderRadius: BorderRadius.circular(10), border: Border.all(color: value != null ? c.gold : c.border)),
+          child: ExcludeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: TextStyle(color: c.muted, fontSize: 11, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            Text(value == null ? 'Choose…' : _gregorian(value),
+                style: TextStyle(color: value == null ? c.goldText : c.text, fontSize: 12.5, fontWeight: FontWeight.w700)),
+            if (value != null)
+              Text(_ethiopian(value), style: TextStyle(color: c.muted, fontSize: 11.5)),
+          ])),
+        ),
+      ),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors(isDark);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: Text('Dates (optional) · ቀናት', style: TextStyle(color: c.muted, fontSize: 12, fontWeight: FontWeight.w600))),
+        if (start != null || end != null)
+          TextButton(
+            onPressed: () => onChanged(null, null),
+            style: TextButton.styleFrom(minimumSize: const Size(0, 32), padding: const EdgeInsets.symmetric(horizontal: 8)),
+            child: const Text('Clear', style: TextStyle(fontSize: 12)),
+          ),
+      ]),
+      const SizedBox(height: 6),
+      Row(children: [
+        _field(context, c, 'Start · መጀመሪያ', start, () async {
+          final d = await _pick(context, start);
+          if (d != null) onChanged(penanceDay(d), end);
+        }),
+        const SizedBox(width: 8),
+        _field(context, c, 'End · መጨረሻ', end, () async {
+          final d = await _pick(context, end, notBefore: start);
+          if (d != null) onChanged(start, penanceDay(d));
+        }),
+      ]),
+      if (error != null) ...[
+        const SizedBox(height: 6),
+        Text(error!, style: TextStyle(color: c.red, fontSize: 12, height: 1.35)),
+      ],
+    ]);
   }
 }
