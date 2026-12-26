@@ -86,7 +86,12 @@ const DarwinNotificationDetails _darwinPrivate = DarwinNotificationDetails(
 /// hidden" until the phone is unlocked), there is no full-screen intent, and
 /// callers must pass a generic [label]/[body] that reveals nothing about
 /// confession or penance. Prayer reminders keep the original public alarm.
-Future<void> schedulePrayerNotification(int id, int hour, int minute, String label, {String? body, bool private = false}) async {
+///
+/// [firstAt] (local time) overrides the first occurrence — used for penance
+/// schedules that start on a later date; [weekly] repeats on that weekday
+/// instead of every day.
+Future<void> schedulePrayerNotification(int id, int hour, int minute, String label,
+    {String? body, bool private = false, DateTime? firstAt, bool weekly = false}) async {
   await notificationsPlugin.cancel(id);
 
   final AndroidNotificationDetails androidDetails = private
@@ -113,7 +118,9 @@ Future<void> schedulePrayerNotification(int id, int hour, int minute, String lab
         );
 
   final now = tz.TZDateTime.now(tz.local);
-  var scheduled = tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
+  var scheduled = firstAt != null
+      ? tz.TZDateTime(tz.local, firstAt.year, firstAt.month, firstAt.day, firstAt.hour, firstAt.minute)
+      : tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
   if (scheduled.isBefore(now)) {
     scheduled = scheduled.add(const Duration(days: 1));
   }
@@ -126,7 +133,7 @@ Future<void> schedulePrayerNotification(int id, int hour, int minute, String lab
     NotificationDetails(android: androidDetails, iOS: private ? _darwinPrivate : _darwinPrayer),
     androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
     uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-    matchDateTimeComponents: DateTimeComponents.time,
+    matchDateTimeComponents: weekly ? DateTimeComponents.dayOfWeekAndTime : DateTimeComponents.time,
   );
 }
 
@@ -149,14 +156,54 @@ int penanceNotificationId(String penanceItemId) => 2000 + (penanceItemId.hashCod
 const String privateReminderTitle = 'Yenefs Abat';
 const String privateReminderBody = 'A gentle reminder for your daily spiritual practice · የዕለት መንፈሳዊ ተግባርዎ ማስታወሻ';
 
+/// When a penance reminder should first fire after [now], or null when it
+/// should not be scheduled (reminder off, penance finished, or its date
+/// range is over). With a schedule, reminders begin on the start date;
+/// weekly penance repeats on the start date's weekday. Without one
+/// (records from before Phase 2) the original daily behaviour is kept.
+DateTime? nextPenanceReminder(PenanceItem item, DateTime now) {
+  final h = item.reminderHour, m = item.reminderMinute;
+  if (!item.reminderEnabled || h == null || m == null || item.finished) return null;
+  if (item.statusOn(now) == PenanceScheduleStatus.ended) return null;
+  var day = penanceDay(now);
+  if (item.hasSchedule && day.isBefore(item.startDate!)) day = item.startDate!;
+  var at = DateTime(day.year, day.month, day.day, h, m);
+  if (!at.isAfter(now)) at = DateTime(at.year, at.month, at.day + 1, h, m);
+  if (item.hasSchedule && item.isWeekly) {
+    while (at.weekday != item.startDate!.weekday) {
+      at = DateTime(at.year, at.month, at.day + 1, h, m);
+    }
+  }
+  if (item.hasSchedule && penanceDay(at).isAfter(item.endDate!)) return null;
+  return at;
+}
+
 Future<void> schedulePenanceReminder(PenanceItem item) async {
-  if (!item.reminderEnabled || item.reminderHour == null || item.reminderMinute == null) return;
+  final first = nextPenanceReminder(item, DateTime.now());
+  if (first == null) {
+    await cancelPenanceReminder(item.id);
+    return;
+  }
   await schedulePrayerNotification(
     penanceNotificationId(item.id), item.reminderHour!, item.reminderMinute!,
     privateReminderTitle,
     body: privateReminderBody,
     private: true,
+    firstAt: first,
+    weekly: item.hasSchedule && item.isWeekly,
   );
+}
+
+/// Repeating notifications cannot carry an end date, so reminders for
+/// penance whose range is over (or which is finished) are cancelled when
+/// the Penance or Home screen loads.
+Future<void> pruneEndedPenanceReminders(Iterable<PenanceItem> items) async {
+  final now = DateTime.now();
+  for (final item in items) {
+    if (item.reminderEnabled && (item.finished || item.statusOn(now) == PenanceScheduleStatus.ended)) {
+      await cancelPenanceReminder(item.id);
+    }
+  }
 }
 
 Future<void> cancelPenanceReminder(String penanceItemId) async =>
