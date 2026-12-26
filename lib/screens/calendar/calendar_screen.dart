@@ -201,7 +201,12 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
             final feast = getEotcDay(_viewMonth, _selectedDay!);
             final isAnnual = feast?.isAnnual ?? false;
             final synaxarium = getSynaxarium(_viewMonth, _selectedDay!);
-            return GestureDetector(
+            // The visible "Tap to read…" line was removed; keep the action
+            // discoverable for screen readers.
+            return Semantics(
+              button: true,
+              hint: synaxarium != null ? 'Opens the Synaxarium reading' : 'Opens details for this day',
+              child: GestureDetector(
               onTap: () {
                 Navigator.push(context, MaterialPageRoute(
                   builder: (_) => SaintStoryScreen(
@@ -255,15 +260,13 @@ class _CalendarScreenState extends State<CalendarScreen> with SingleTickerProvid
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 6),
-                    Text('📖 Tap to read the Synaxarium →', style: TextStyle(fontSize: 11, color: c.goldText, fontWeight: FontWeight.w600)),
                   ] else if (feast != null) ...[
                     const SizedBox(height: 8),
                     Text('📖 Tap to view details', style: TextStyle(fontSize: 11, color: c.muted, fontStyle: FontStyle.italic)),
                   ],
                 ]),
               ),
-            );
+            ));
           }),
         // ── Annual feasts list ──
         Builder(builder: (ctx) {
