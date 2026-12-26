@@ -45,7 +45,7 @@ jobs:
           xcrun lipo -archs build/ios/iphoneos/Runner.app/Runner
           xcrun lipo build/ios/iphoneos/Runner.app/Runner -verify_arch arm64
       - name: Package unsigned IPA for personal testing
-        if: github.repository == 'Bereket18x2/Yenefs-Abat' && contains(fromJSON('["integration/phase-1-1-mobile","feature/phase-2-backend-platform"]'), github.head_ref) && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.repository == 'Bereket18x2/Yenefs-Abat' && contains(fromJSON('["integration/phase-1-1-mobile","feature/phase-2-backend-platform","integration/phase-2-mobile"]'), github.head_ref) && github.event.pull_request.head.repo.full_name == github.repository
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/ios-test/Payload"
@@ -57,7 +57,7 @@ jobs:
           unzip -p Yenefs-Abat.ipa Payload/Runner.app/Info.plist | plutil -lint -
           shasum -a 256 Yenefs-Abat.ipa
       - name: Save unsigned test package for seven days
-        if: github.repository == 'Bereket18x2/Yenefs-Abat' && contains(fromJSON('["integration/phase-1-1-mobile","feature/phase-2-backend-platform"]'), github.head_ref) && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.repository == 'Bereket18x2/Yenefs-Abat' && contains(fromJSON('["integration/phase-1-1-mobile","feature/phase-2-backend-platform","integration/phase-2-mobile"]'), github.head_ref) && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@v4
         with:
           name: Yenefs-Abat-unsigned
