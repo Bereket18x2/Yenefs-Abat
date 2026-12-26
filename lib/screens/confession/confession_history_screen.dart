@@ -32,7 +32,8 @@ class _ConfessionHistoryScreenState extends State<ConfessionHistoryScreen> {
   }
 
   String _formatDate(String isoStr) {
-    final d = DateTime.parse(isoStr);
+    final d = DateTime.tryParse(isoStr);
+    if (d == null) return '';
     const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     return '${months[d.month-1]} ${d.day}, ${d.year}  ${d.hour.toString().padLeft(2,'0')}:${d.minute.toString().padLeft(2,'0')}';
   }
@@ -59,8 +60,21 @@ class _ConfessionHistoryScreenState extends State<ConfessionHistoryScreen> {
                     itemCount: _history.length,
                     itemBuilder: (context, i) {
                       final entry = _history[i];
-                      final date = _formatDate(entry['date'] as String);
-                      final sinsList = (entry['sins'] as List).map((s) => Map<String, String>.from(s)).toList();
+                      // Snapshots from "I have confessed" carry confessedAt/savedAt
+                      // and every sin with a `checked` flag; Save snapshots carry
+                      // `date` and only checked sins. Read both shapes.
+                      final iso = (entry['date'] ?? entry['confessedAt'] ?? entry['savedAt']) as String?;
+                      final date = iso == null ? '' : _formatDate(iso);
+                      final sinsList = [
+                        for (final raw in (entry['sins'] as List? ?? const []))
+                          if (raw is Map && raw['checked'] != false)
+                            {
+                              'amharic': '${raw['amharic'] ?? ''}',
+                              'english': '${raw['english'] ?? ''}',
+                              'note': '${raw['note'] ?? ''}',
+                            },
+                      ];
+                      final legacyList = entry['legacyList'] == true;
                       return Container(
                         margin: const EdgeInsets.only(bottom: 14),
                         decoration: BoxDecoration(
@@ -93,6 +107,12 @@ class _ConfessionHistoryScreenState extends State<ConfessionHistoryScreen> {
                               ),
                             ]),
                           ),
+                          if (legacyList)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                              child: Text('Saved before the sins list was updated · ከዝርዝሩ ማሻሻያ በፊት የተቀመጠ',
+                                  style: TextStyle(fontSize: 11, color: c.muted, fontStyle: FontStyle.italic)),
+                            ),
                           Divider(color: c.border, height: 0.5, indent: 16, endIndent: 16),
                           // Sins list
                           ...sinsList.asMap().entries.map((entry) {
