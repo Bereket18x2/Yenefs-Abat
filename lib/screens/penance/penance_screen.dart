@@ -172,7 +172,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
                 setState(() => _items.add(newItem));
                 _saveData();
                 if (reminderOn) {
-                  ensureRemindersAllowed(context).then((_) => schedulePenanceReminder(newItem));
+                  ensureRemindersAllowed(context).then((allowed) async { if (allowed) await schedulePenanceReminder(newItem); });
                 }
                 Navigator.pop(ctx);
               },
@@ -318,8 +318,7 @@ class _PenanceScreenState extends State<PenanceScreen> {
                 });
                 await _saveData();
                 if (enabled) {
-                  if (mounted) await ensureRemindersAllowed(context);
-                  await schedulePenanceReminder(item);
+                  if (mounted && await ensureRemindersAllowed(context)) await schedulePenanceReminder(item);
                 } else {
                   await cancelPenanceReminder(item.id);
                 }

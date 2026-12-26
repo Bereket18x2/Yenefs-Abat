@@ -3,6 +3,7 @@
 // too, keeping `package:yenefs_abat/main.dart` a complete public API.
 
 export 'app.dart';
+export 'core/app_lock.dart';
 export 'core/account_preferences.dart';
 export 'core/achievements.dart';
 export 'core/app_settings.dart';

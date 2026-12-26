@@ -325,12 +325,13 @@ Future<bool> showConfirmDialog(
 /// Requests notification permission in context (iOS prompts here the first
 /// time) and, if reminders are blocked, tells the user how to allow them.
 /// Scheduling still proceeds so reminders start working once allowed.
-Future<void> ensureRemindersAllowed(BuildContext context) async {
+Future<bool> ensureRemindersAllowed(BuildContext context) async {
   final granted = await ensureNotificationPermission();
-  if (granted || !context.mounted) return;
+  if (granted || !context.mounted) return granted;
   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
     duration: Duration(seconds: 6),
     content: Text('Notifications are turned off for Yenefs Abat. To get reminders, allow notifications in your phone\'s Settings.\n'
         'ማስታወሻ ለማግኘት በስልክዎ መቼቶች ውስጥ ማሳወቂያዎችን ይፍቀዱ።'),
   ));
+  return false;
 }

@@ -137,6 +137,7 @@ class _MoreScreenState extends State<MoreScreen> {
   }
 
   Future<void> _saveNotif(bool val) async {
+    if (val && !await ensureRemindersAllowed(context)) return;
     final prefs = await AccountPreferences.load();
     await prefs.setBool('notifications_enabled', val);
     setState(() => _notificationsEnabled = val);
@@ -144,14 +145,8 @@ class _MoreScreenState extends State<MoreScreen> {
       await notificationsPlugin.cancelAll();
     } else {
       final uid = FirebaseAuth.instance.currentUser?.uid;
-      if (uid != null) await ReminderRestorer.restoreForAccount(uid);
+      await ReminderRestorer.restoreForAccount(uid ?? 'guest');
     }
-  }
-
-  Future<void> _saveAngelVisible(bool val) async {
-    final prefs = await AccountPreferences.load();
-    await prefs.setBool('angel_visible', val);
-    angelVisibleNotifier.value = val;
   }
 
   Future<void> _saveFontSize(double val) async {
@@ -364,21 +359,8 @@ class _MoreScreenState extends State<MoreScreen> {
               ]),
             ),
             Divider(color: c.border, height: 0.5),
-            ValueListenableBuilder<bool>(
-              valueListenable: angelVisibleNotifier,
-              builder: (context, visible, _) => Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                child: Row(children: [
-                  Icon(Icons.auto_awesome, color: c.gold, size: 20),
-                  const SizedBox(width: 12),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('ሠናይ (Senay)', style: TextStyle(fontSize: 14, color: c.text, fontWeight: FontWeight.w600)),
-                    Text('Your floating spiritual friend', style: TextStyle(fontSize: 12, color: c.muted)),
-                  ])),
-                  Switch(value: visible, onChanged: _saveAngelVisible),
-                ]),
-              ),
-            ),
+            _actionRow('App lock · የመተግበሪያ ቁልፍ', Icons.lock_outline, c, c.gold,
+                () => configureAppLock(context)),
           ]),
           _sectionLabel('NOTIFICATIONS', c),
           _settingsCard(c, children: [
@@ -460,9 +442,9 @@ class _MoreScreenState extends State<MoreScreen> {
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
-              onPressed: _logout,
+              onPressed: FirebaseAuth.instance.currentUser == null ? () => YenefsAbatApp.requestSignIn(context) : _logout,
               icon: Icon(Icons.logout_rounded, color: c.red, size: 20),
-              label: Text('Log Out · ውጣ', style: TextStyle(color: c.red, fontWeight: FontWeight.w700)),
+              label: Text(FirebaseAuth.instance.currentUser == null ? 'Sign in · ይግቡ' : 'Log Out · ውጣ', style: TextStyle(color: c.red, fontWeight: FontWeight.w700)),
               style: OutlinedButton.styleFrom(side: BorderSide(color: c.red.withAlpha(140))),
             ),
           ),
@@ -480,7 +462,7 @@ class _MoreScreenState extends State<MoreScreen> {
             ),
           ],
           const SizedBox(height: 6),
-          TextButton.icon(
+          if (FirebaseAuth.instance.currentUser != null) TextButton.icon(
             onPressed: _startAccountDeletion,
             icon: Icon(Icons.person_remove_outlined, color: c.red, size: 18),
             label: Text('Delete account · መለያ ሰርዝ', style: TextStyle(color: c.red, fontWeight: FontWeight.w600)),
