@@ -10,6 +10,8 @@ on:
       - 'fonts/**'
       - 'pubspec.yaml'
       - 'pubspec.lock'
+      - 'test/ios_reminder_probe.dart'
+      - 'scripts/verify-ios-reminders.sh'
   workflow_dispatch:
 
 permissions:
@@ -38,10 +40,12 @@ jobs:
         run: flutter build ios --release --no-codesign --no-pub
       - name: Verify iPhone build architecture
         run: |
+          test -s build/ios/iphoneos/Runner.app/church_bell.wav
+          afinfo build/ios/iphoneos/Runner.app/church_bell.wav
           xcrun lipo -archs build/ios/iphoneos/Runner.app/Runner
           xcrun lipo build/ios/iphoneos/Runner.app/Runner -verify_arch arm64
       - name: Package unsigned IPA for personal testing
-        if: github.repository == 'Bereket18x2/Yenefs-Abat' && github.head_ref == 'integration/phase-1-1-mobile' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.repository == 'Bereket18x2/Yenefs-Abat' && contains(fromJSON('["integration/phase-1-1-mobile","feature/phase-2-backend-platform"]'), github.head_ref) && github.event.pull_request.head.repo.full_name == github.repository
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/ios-test/Payload"
@@ -53,7 +57,7 @@ jobs:
           unzip -p Yenefs-Abat.ipa Payload/Runner.app/Info.plist | plutil -lint -
           shasum -a 256 Yenefs-Abat.ipa
       - name: Save unsigned test package for seven days
-        if: github.repository == 'Bereket18x2/Yenefs-Abat' && github.head_ref == 'integration/phase-1-1-mobile' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.repository == 'Bereket18x2/Yenefs-Abat' && contains(fromJSON('["integration/phase-1-1-mobile","feature/phase-2-backend-platform"]'), github.head_ref) && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@v4
         with:
           name: Yenefs-Abat-unsigned
@@ -61,3 +65,5 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+      - name: Verify foreground and background reminder delivery on iPhone simulator
+        run: bash scripts/verify-ios-reminders.sh

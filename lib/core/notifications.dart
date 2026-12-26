@@ -1,3 +1,4 @@
+import 'package:flutter_timezone/flutter_timezone.dart';
 import 'dart:async';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -13,28 +14,14 @@ import 'package:yenefs_abat/app_exports.dart';
 final FlutterLocalNotificationsPlugin notificationsPlugin =
     FlutterLocalNotificationsPlugin();
 
+tz.TZDateTime nextDailyReminder(tz.TZDateTime now, int hour, int minute) {
+  final today = tz.TZDateTime(now.location, now.year, now.month, now.day, hour, minute);
+  if (today.isAfter(now)) return today;
+  return tz.TZDateTime(now.location, now.year, now.month, now.day + 1, hour, minute);
+}
+
 Future<void> initNotifications() async {
   tzdata.initializeTimeZones();
-  // Set local timezone based on device's UTC offset
-  final offset = DateTime.now().timeZoneOffset;
-  final offsetHours = offset.inHours;
-  try {
-    if (offsetHours == 3) {
-      tz.setLocalLocation(tz.getLocation('Africa/Addis_Ababa'));
-    } else {
-      // Fallback: find any timezone matching the current UTC offset
-      final now = DateTime.now();
-      tz.Location? match;
-      for (final locName in tz.timeZoneDatabase.locations.keys) {
-        final loc = tz.timeZoneDatabase.locations[locName]!;
-        final tzNow = tz.TZDateTime.from(now.toUtc(), loc);
-        if (tzNow.timeZoneOffset == offset) { match = loc; break; }
-      }
-      tz.setLocalLocation(match ?? tz.getLocation('Africa/Addis_Ababa'));
-    }
-  } catch (e) {
-    tz.setLocalLocation(tz.getLocation('UTC'));
-  }
   const AndroidInitializationSettings androidSettings =
       AndroidInitializationSettings('@mipmap/ic_launcher');
   // iOS: initialise without prompting; permission is requested in context
@@ -66,13 +53,9 @@ Future<bool> ensureNotificationPermission() async {
   return true;
 }
 
-// iOS presentation. iOS cannot play the bundled .mp3 as a notification
-// sound (it needs .caf/.aiff/.wav in the app bundle), so it uses the
-// system default sound. Private reminders share a thread so they group
-// quietly; their text is generic, and iOS "Show Previews" settings apply.
 const DarwinNotificationDetails _darwinPrayer = DarwinNotificationDetails(
   presentAlert: true, presentBanner: true, presentList: true, presentSound: true, presentBadge: false,
-  threadIdentifier: 'prayer',
+  sound: 'church_bell.wav', threadIdentifier: 'prayer',
 );
 const DarwinNotificationDetails _darwinPrivate = DarwinNotificationDetails(
   presentAlert: true, presentBanner: true, presentList: true, presentSound: true, presentBadge: false,
@@ -87,8 +70,8 @@ const DarwinNotificationDetails _darwinPrivate = DarwinNotificationDetails(
 /// callers must pass a generic [label]/[body] that reveals nothing about
 /// confession or penance. Prayer reminders keep the original public alarm.
 Future<void> schedulePrayerNotification(int id, int hour, int minute, String label, {String? body, bool private = false}) async {
-  await notificationsPlugin.cancel(id);
-
+  final prefs = await AccountPreferences.load();
+  if (prefs.getBool('notifications_enabled') == false) return;
   final AndroidNotificationDetails androidDetails = private
       ? const AndroidNotificationDetails(
           'personal_reminders', 'Personal reminders',
@@ -107,16 +90,13 @@ Future<void> schedulePrayerNotification(int id, int hour, int minute, String lab
           sound: RawResourceAndroidNotificationSound('church_bell'),
           playSound: true,
           enableVibration: true,
-          fullScreenIntent: true,
           category: AndroidNotificationCategory.alarm,
           visibility: NotificationVisibility.public,
         );
 
-  final now = tz.TZDateTime.now(tz.local);
-  var scheduled = tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
-  if (scheduled.isBefore(now)) {
-    scheduled = scheduled.add(const Duration(days: 1));
-  }
+  final zone = await FlutterTimezone.getLocalTimezone();
+  final location = tz.getLocation(zone.identifier);
+  final scheduled = nextDailyReminder(tz.TZDateTime.now(location), hour, minute);
 
   await notificationsPlugin.zonedSchedule(
     id,

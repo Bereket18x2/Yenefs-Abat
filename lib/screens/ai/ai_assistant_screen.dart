@@ -68,6 +68,12 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
       setState(() { _messages.removeLast(); _sending = false; _unavailable = true; _inputCtrl.text = capped; });
       return;
     }
+    if (result.kind != AiResultKind.ok) {
+      setState(() { _messages.removeLast(); _sending = false; _inputCtrl.text = capped; });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.text),
+        action: result.kind == AiResultKind.rateLimited ? null : SnackBarAction(label: 'Retry · ይሞክሩ', onPressed: () { if (mounted) _send(capped); })));
+      return;
+    }
     setState(() {
       _messages.add(ChatMessage(role: 'assistant', text: result.text, timestamp: DateTime.now()));
       _sending = false;
@@ -196,7 +202,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   Widget _notConfigured(AppColors c) => Center(child: Padding(
     padding: const EdgeInsets.all(24),
     child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-      const Text('🕯️', style: TextStyle(fontSize: 48)),
+      TextButton(onPressed: () => YenefsAbatApp.requestSignIn(context, destination: AiAssistantScreen(isDark: widget.isDark)), child: const Text('Sign in · ይግቡ')),
       const SizedBox(height: 16),
       Text('The assistant isn\'t available yet', style: TextStyle(fontSize: 15, color: c.muted, fontWeight: FontWeight.w600), textAlign: TextAlign.center),
       const SizedBox(height: 8),

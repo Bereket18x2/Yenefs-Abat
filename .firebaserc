@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "yenefs-abat"
+    "default": "yenefs-abat",
+    "staging": "yenefs-abat-staging"
   }
 }

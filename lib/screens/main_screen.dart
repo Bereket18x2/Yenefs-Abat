@@ -1,4 +1,4 @@
-import 'dart:async';
+
 
 import 'package:flutter/material.dart';
 
@@ -28,29 +28,6 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   int _idx = MainTabs.home;
-  Timer? _angelReturn;
-
-  @override
-  void dispose() {
-    _angelReturn?.cancel();
-    angelSuppressedNotifier.value = false;
-    super.dispose();
-  }
-
-  // Hide the floating angel while the user scrolls vertically; bring it
-  // back shortly after scrolling stops.
-  bool _onScroll(ScrollNotification n) {
-    if (n.metrics.axis != Axis.vertical) return false;
-    if (n is ScrollStartNotification || (n is ScrollUpdateNotification && n.dragDetails != null)) {
-      _angelReturn?.cancel();
-      angelSuppressedNotifier.value = true;
-    } else if (n is ScrollEndNotification) {
-      _angelReturn?.cancel();
-      _angelReturn = Timer(const Duration(milliseconds: 900), () => angelSuppressedNotifier.value = false);
-    }
-    return false;
-  }
-
   // Release builds' icon tree-shaker (ConstFinder) can't resolve icons read
   // out of a runtime list/map, which once broke `flutter build apk
   // --release`. A switch returning literal Icons.* constants is traceable.
@@ -94,20 +71,12 @@ class _MainScreenState extends State<MainScreen> {
       canPop: _idx == MainTabs.home,
       onPopInvokedWithResult: (didPop, _) { if (!didPop) setState(() => _idx = MainTabs.home); },
       child: Scaffold(
-        body: Stack(children: [
-          NotificationListener<ScrollNotification>(
-            onNotification: _onScroll,
-            child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 260),
-            switchInCurve: Curves.easeOut,
-            switchOutCurve: Curves.easeIn,
-            child: KeyedSubtree(key: ValueKey(_idx), child: _screen(_idx)),
-          )),
-          ValueListenableBuilder<bool>(
-            valueListenable: angelVisibleNotifier,
-            builder: (context, visible, _) => visible ? FloatingAngelOverlay(isDark: widget.isDark) : const SizedBox.shrink(),
-          ),
-        ]),
+        body: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 260),
+          switchInCurve: Curves.easeOut,
+          switchOutCurve: Curves.easeIn,
+          child: KeyedSubtree(key: ValueKey(_idx), child: _screen(_idx)),
+        ),
         bottomNavigationBar: DecoratedBox(
           decoration: BoxDecoration(
             color: c.hero,

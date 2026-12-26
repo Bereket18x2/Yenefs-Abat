@@ -98,6 +98,8 @@ class GeminiService {
         questionsRemainingToday: result['remaining'] as int?);
     } on BackendApiFailure catch (e) {
       switch (e.status) {
+        case 404:
+          return const AiResult(kind: AiResultKind.apiError, text: 'Senay is unavailable on this server. Please try later or speak with your priest.\nሠናይ አሁን አይገኝም። ቆይተው ይሞክሩ ወይም ካህንዎን ያነጋግሩ።');
         case 429:
           return const AiResult(kind: AiResultKind.rateLimited, text: _dailyLimitMessage, questionsRemainingToday: 0);
         case 503 when e.message == 'Assistant disabled':
