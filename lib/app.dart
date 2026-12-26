@@ -151,9 +151,11 @@ class _YenefsAbatAppState extends State<YenefsAbatApp> with WidgetsBindingObserv
   void _openDestination() {
     final next = _destination;
     _destination = null;
-    if (next != null) WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (next != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
       _navigator.currentState?.push(MaterialPageRoute(builder: (_) => next));
     });
+    }
   }
 
   void _toggleTheme() => setThemeMode(_isDark ? ThemeMode.light : ThemeMode.dark);

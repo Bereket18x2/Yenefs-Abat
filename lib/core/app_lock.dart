@@ -187,19 +187,21 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   Future<void> _load() async {
     try {
       final data = await _read();
-      if (mounted)
+      if (mounted) {
         setState(() {
           config = data;
           locked = data['mode'] != 'none';
           error = null;
         });
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           config = null;
           locked = true;
           error = 'Secure storage unavailable. Unlock your phone and retry.';
         });
+      }
     }
   }
 
@@ -256,17 +258,19 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
         await _storage.write(key: _lockKey, value: jsonEncode(data));
       }
       input.clear();
-      if (mounted)
+      if (mounted) {
         setState(() {
           locked = !ok;
           if (!ok) error = 'Could not unlock. Try again.';
         });
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => error =
               'Unlock unavailable. Try again or use your device screen lock.',
         );
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
