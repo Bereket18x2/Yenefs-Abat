@@ -70,6 +70,8 @@ const DarwinNotificationDetails _darwinPrivate = DarwinNotificationDetails(
 /// callers must pass a generic [label]/[body] that reveals nothing about
 /// confession or penance. Prayer reminders keep the original public alarm.
 Future<void> schedulePrayerNotification(int id, int hour, int minute, String label, {String? body, bool private = false}) async {
+  final prefs = await AccountPreferences.load();
+  if (prefs.getBool('notifications_enabled') == false) return;
   final AndroidNotificationDetails androidDetails = private
       ? const AndroidNotificationDetails(
           'personal_reminders', 'Personal reminders',

@@ -10,6 +10,8 @@ on:
       - 'fonts/**'
       - 'pubspec.yaml'
       - 'pubspec.lock'
+      - 'test/ios_reminder_probe.dart'
+      - 'scripts/verify-ios-reminders.sh'
   workflow_dispatch:
 
 permissions:
@@ -63,3 +65,5 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+      - name: Verify foreground and background reminder delivery on iPhone simulator
+        run: bash scripts/verify-ios-reminders.sh

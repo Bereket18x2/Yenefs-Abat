@@ -324,7 +324,7 @@ Future<bool> showConfirmDialog(
 
 /// Requests notification permission in context (iOS prompts here the first
 /// time) and, if reminders are blocked, tells the user how to allow them.
-/// Scheduling still proceeds so reminders start working once allowed.
+/// Callers retain the chosen time so it can be restored after permission is granted.
 Future<bool> ensureRemindersAllowed(BuildContext context) async {
   final granted = await ensureNotificationPermission();
   if (granted || !context.mounted) return granted;

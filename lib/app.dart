@@ -117,10 +117,10 @@ class _YenefsAbatAppState extends State<YenefsAbatApp> with WidgetsBindingObserv
     setState(() { _profileLoaded = true; _needsLogin = false; _profile = null; });
   }
 
-  void _onProfileSaved(UserProfile p) async {
+  Future<void> _onProfileSaved(UserProfile p) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     // Logout cancelled every reminder: bring this account's back.
-    await notificationsPlugin.cancelAll();
+    try { await notificationsPlugin.cancelAll(); } catch (_) { /* Scheduling is optional. */ }
     if (uid != null) await ReminderRestorer.restoreForAccount(uid);
     final showTour = uid != null && await _tourNotSeenBy(uid);
     if (!mounted) return;
@@ -138,9 +138,7 @@ class _YenefsAbatAppState extends State<YenefsAbatApp> with WidgetsBindingObserv
     _openDestination();
   }
 
-  // Called after Settings has cancelled reminders and signed out of
-  // Firebase: return to the sign-in screen within this same app instance
-  // (previously a second MaterialApp was pushed on top of the first).
+  // Return to the independent local workspace after cloud sign-out.
   void _onSignedOut() {
     unawaited(ReminderRestorer.restoreForAccount('guest'));
     setState(() { _profile = null; _needsLogin = false; _showOnboarding = false; });
@@ -171,15 +169,11 @@ class _YenefsAbatAppState extends State<YenefsAbatApp> with WidgetsBindingObserv
       return OnboardingScreen(key: const ValueKey('onboarding'), isDark: _isDark, onFinish: _finishOnboarding);
     }
     if (_needsLogin) {
-      return Scaffold(key: const ValueKey('signin'), body: SafeArea(child: Column(children: [
-        Align(alignment: Alignment.centerLeft, child: TextButton.icon(
-          icon: const Icon(Icons.arrow_back), label: const Text('Continue offline · ይመለሱ'),
-          onPressed: () async {
-            await FirebaseAuth.instance.signOut();
-            if (mounted) setState(() { _needsLogin = false; _profile = null; _destination = null; });
-          })),
-        Expanded(child: SignInScreen(onSaved: _onProfileSaved, isDark: _isDark)),
-      ])));
+      return SignInScreen(key: const ValueKey('signin'), onSaved: _onProfileSaved, isDark: _isDark,
+        onContinueOffline: () async {
+          await FirebaseAuth.instance.signOut();
+          if (mounted) setState(() { _needsLogin = false; _profile = null; _destination = null; });
+        });
     }
     return MainScreen(key: const ValueKey('main'), isDark: _isDark, onToggleTheme: _toggleTheme, profile: _profile ?? UserProfile(name: 'Friend', contact: '', age: 0, gender: '', role: ''), onSignedOut: _onSignedOut);
   }

@@ -15,9 +15,10 @@ import 'package:yenefs_abat/app_exports.dart';
 // ═══════════════════════════════════════════════
 
 class SignInScreen extends StatefulWidget {
-  final Function(UserProfile) onSaved;
+  final FutureOr<void> Function(UserProfile) onSaved;
+  final Future<void> Function()? onContinueOffline;
   final bool isDark;
-  const SignInScreen({super.key, required this.onSaved, required this.isDark});
+  const SignInScreen({super.key, required this.onSaved, required this.isDark, this.onContinueOffline});
   @override
   State<SignInScreen> createState() => _SignInScreenState();
 }
@@ -109,8 +110,8 @@ class _SignInScreenState extends State<SignInScreen> {
         verified: true,
       );
       if (!mounted) return;
-      setState(() => _loading = false);
-      widget.onSaved(profile);
+      await widget.onSaved(profile);
+      if (mounted) setState(() => _loading = false);
     } on FirebaseAuthException catch (e) {
       setState(() => _loading = false);
       String msg;
@@ -239,16 +240,16 @@ class _SignInScreenState extends State<SignInScreen> {
       await user?.reload();
       final fresh = FirebaseAuth.instance.currentUser;
       if (!mounted) return;
-      setState(() => _loading = false);
       if (fresh != null && fresh.emailVerified) {
         await fresh.getIdToken(true);
         if (!mounted) return;
         final p = _pendingProfile ?? UserProfile(
           name: '', contact: fresh.email ?? '', age: 0, gender: '', role: '', verified: true);
-        widget.onSaved(UserProfile(
+        await widget.onSaved(UserProfile(
           name: p.name, contact: p.contact, age: p.age,
           gender: p.gender, role: p.role, verified: true));
       } else {
+        setState(() => _loading = false);
         _showError('Not verified yet. Open the link in your email (check Spam), then tap this again.');
       }
     } catch (_) {
@@ -284,6 +285,13 @@ class _SignInScreenState extends State<SignInScreen> {
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
             child: AutofillGroup(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (widget.onContinueOffline != null) Align(alignment: Alignment.centerLeft,
+                child: TextButton.icon(icon: const Icon(Icons.arrow_back), label: const Text('Continue offline · ይመለሱ'),
+                  onPressed: _loading ? null : () async {
+                    setState(() => _loading = true);
+                    try { await widget.onContinueOffline!(); }
+                    finally { if (mounted) setState(() => _loading = false); }
+                  })),
               Center(child: Column(children: [
                 Container(
                   width: 96, height: 96,
